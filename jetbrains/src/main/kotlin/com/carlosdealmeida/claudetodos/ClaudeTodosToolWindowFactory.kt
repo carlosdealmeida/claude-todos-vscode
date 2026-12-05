@@ -60,8 +60,9 @@ class ClaudeTodosToolWindowFactory : ToolWindowFactory, DumbAware {
                 SwingUtilities.invokeLater {
                     val vf = com.intellij.openapi.vfs.LocalFileSystem.getInstance().refreshAndFindFileByPath(path)
                     if (vf == null) { bridge.warn("todo.sourceMissing"); return@invokeLater }
-                    com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project)
-                        .openTextEditor(com.intellij.openapi.fileEditor.OpenFileDescriptor(project, vf, line, 0), true)
+                    // navigate(true) abre o editor, põe o cursor na linha e pega o foco, como o
+                    // openTextEditor, que é obsoleto na 2026.3 (issue #32).
+                    com.intellij.openapi.fileEditor.OpenFileDescriptor(project, vf, line, 0).navigate(true)
                 }
             }
             override fun pickSession(sessions: List<SessionItem>, onPick: (String?) -> Unit) {
