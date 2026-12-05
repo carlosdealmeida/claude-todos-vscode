@@ -8,6 +8,7 @@ const WIN = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW';
 const PCT = 'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE';
 const MODEL = 'claude-opus-5-5';
 const MODEL_WINDOW = 1_000_000;
+const VERSION = '2.1.337';
 
 describe('parseTokenCount', () => {
   it('aceita números e strings com sufixo', () => {
@@ -112,31 +113,74 @@ describe('CompactionConfigReader', () => {
     expect(reader().read(null, 'claude-sonnet-5', MODEL_WINDOW)).toBe(300000);
   });
 
-  it('"auto" no modelo não define janela', () => {
+  it('"auto" no modelo sem cache não define janela', () => {
     write(userSettings, { modelSettings: { [MODEL]: { autoCompactWindow: 'auto' } } });
-    expect(reader().read(null, MODEL, MODEL_WINDOW)).toBeUndefined();
+    expect(reader().read(null, MODEL, MODEL_WINDOW, VERSION)).toBeUndefined();
   });
 
-  it('"auto" no modelo bloqueia o topo e o env do mesmo arquivo', () => {
+  it('"auto" no modelo bloqueia o topo do mesmo arquivo, mas não o env', () => {
+    write(userSettings, {
+      autoCompactWindow: 300000,
+      modelSettings: { [MODEL]: { autoCompactWindow: 'auto' } },
+    });
+    expect(reader().read(null, MODEL, MODEL_WINDOW, VERSION)).toBeUndefined();
     write(userSettings, {
       autoCompactWindow: 300000,
       env: { [WIN]: '350k' },
       modelSettings: { [MODEL]: { autoCompactWindow: 'auto' } },
     });
-    expect(reader().read(null, MODEL, MODEL_WINDOW)).toBeUndefined();
+    expect(reader().read(null, MODEL, MODEL_WINDOW, VERSION)).toBe(350000);
   });
 
-  it('"auto" numa camada alta encerra a busca: camadas abaixo, ambiente e cache não valem', () => {
+  it('"auto" numa camada alta vai ao cache e não deixa valer o autoCompactWindow das camadas abaixo', () => {
     write(projSettings(), { modelSettings: { [MODEL]: { autoCompactWindow: 'auto' } } });
-    write(userSettings, { env: { [WIN]: '400k' } });
+    write(userSettings, { autoCompactWindow: 300000 });
+    expect(reader().read(project, MODEL, MODEL_WINDOW, VERSION)).toBeUndefined();
     write(claudeJson, { autoCompactWindowsCache: { [MODEL]: 400000 } });
-    expect(reader({ [WIN]: '450k' }).read(project, MODEL, MODEL_WINDOW)).toBeUndefined();
+    expect(reader().read(project, MODEL, MODEL_WINDOW, VERSION)).toBe(400000);
   });
 
-  it('"auto" com percentual usa a janela do modelo', () => {
+  it('"auto" não bloqueia o env de nenhuma camada nem o do processo', () => {
     write(projSettings(), { modelSettings: { [MODEL]: { autoCompactWindow: 'auto' } } });
-    write(userSettings, { env: { [WIN]: '400k', [PCT]: '50' } });
-    expect(reader().read(project, MODEL, MODEL_WINDOW)).toBe(500000);
+    write(claudeJson, { autoCompactWindowsCache: { [MODEL]: 400000 } });
+    expect(reader({ [WIN]: '450k' }).read(project, MODEL, MODEL_WINDOW, VERSION)).toBe(450000);
+    write(userSettings, { env: { [WIN]: '500k' } });
+    expect(reader({ [WIN]: '450k' }).read(project, MODEL, MODEL_WINDOW, VERSION)).toBe(500000);
+  });
+
+  it('"auto" no topo funciona como o "auto" por modelo', () => {
+    write(projSettings(), { autoCompactWindow: 'auto' });
+    write(userSettings, { autoCompactWindow: 300000 });
+    expect(reader().read(project, MODEL, MODEL_WINDOW, VERSION)).toBeUndefined();
+    write(claudeJson, { autoCompactWindowsCache: { [MODEL]: 400000 } });
+    expect(reader().read(project, MODEL, MODEL_WINDOW, VERSION)).toBe(400000);
+  });
+
+  it('"auto" com percentual e sem cache usa a janela do modelo', () => {
+    write(projSettings(), { modelSettings: { [MODEL]: { autoCompactWindow: 'auto' } } });
+    write(userSettings, { autoCompactWindow: 300000, env: { [PCT]: '50' } });
+    expect(reader().read(project, MODEL, MODEL_WINDOW, VERSION)).toBe(500000);
+  });
+
+  it('o env do settings do usuário vence o modelSettings do projeto', () => {
+    write(projSettings(), { modelSettings: { [MODEL]: { autoCompactWindow: 300000 } } });
+    write(userSettings, { env: { [WIN]: '500k' } });
+    expect(reader().read(project, MODEL, MODEL_WINDOW, VERSION)).toBe(500000);
+  });
+
+  it('a janela configurada não passa da janela do modelo', () => {
+    write(userSettings, { env: { [WIN]: '1M' } });
+    expect(reader().read(null, MODEL, 200_000, VERSION)).toBe(200000);
+    write(userSettings, { autoCompactWindow: 1_000_000 });
+    expect(reader().read(null, MODEL, 200_000, VERSION)).toBe(200000);
+    write(userSettings, { env: { [WIN]: '1M', [PCT]: '50' } });
+    expect(reader().read(null, MODEL, 200_000, VERSION)).toBe(100000);
+  });
+
+  it('janela do env abaixo de 100000 sobe para 100000', () => {
+    write(userSettings, { env: { [WIN]: '50k' } });
+    expect(reader().read(null, MODEL, MODEL_WINDOW, VERSION)).toBe(100000);
+    expect(reader({ [WIN]: '50000' }).read(project, MODEL, MODEL_WINDOW, VERSION)).toBe(100000);
   });
 
   it('modelSettings abaixo de 100000 não é reconhecido', () => {
@@ -151,16 +195,25 @@ describe('CompactionConfigReader', () => {
 
   it('autoCompactWindowsCache do .claude.json só vale sem settings', () => {
     write(claudeJson, { autoCompactWindowsCache: { 'claude-opus-5-5': 400000 } });
-    expect(reader().read(null, MODEL, MODEL_WINDOW)).toBe(400000);
-    expect(reader().read(null, 'claude-opus-5-5[1m]', MODEL_WINDOW)).toBe(400000);
+    expect(reader().read(null, MODEL, MODEL_WINDOW, VERSION)).toBe(400000);
+    expect(reader().read(null, 'claude-opus-5-5[1m]', MODEL_WINDOW, VERSION)).toBe(400000);
     write(userSettings, { env: { [WIN]: '300k' } });
-    expect(reader().read(null, MODEL, MODEL_WINDOW)).toBe(300000);
+    expect(reader().read(null, MODEL, MODEL_WINDOW, VERSION)).toBe(300000);
+  });
+
+  it('o cache só vale para sessão a partir da 2.1.334', () => {
+    write(claudeJson, { autoCompactWindowsCache: { [MODEL]: 400000 } });
+    expect(reader().read(null, MODEL, MODEL_WINDOW, '2.1.334')).toBe(400000);
+    expect(reader().read(null, MODEL, MODEL_WINDOW, '2.1.333')).toBeUndefined();
+    expect(reader().read(null, MODEL, MODEL_WINDOW)).toBeUndefined();
+    write(projSettings(), { modelSettings: { [MODEL]: { autoCompactWindow: 'auto' } } });
+    expect(reader().read(project, MODEL, MODEL_WINDOW, '2.1.333')).toBeUndefined();
   });
 
   it('percentual combina com a janela do cache', () => {
     write(claudeJson, { autoCompactWindowsCache: { [MODEL]: 400000 } });
     write(userSettings, { env: { [PCT]: '50' } });
-    expect(reader().read(null, MODEL, MODEL_WINDOW)).toBe(200000);
+    expect(reader().read(null, MODEL, MODEL_WINDOW, VERSION)).toBe(200000);
   });
 
   it('JSON inválido no settings do projeto é ignorado', () => {
@@ -179,5 +232,55 @@ describe('CompactionConfigReader', () => {
     expect(r.read(null, MODEL, MODEL_WINDOW)).toBe(300000);
     r.invalidate();
     expect(r.read(null, MODEL, MODEL_WINDOW)).toBe(300000);
+  });
+
+  describe('autoCompactOff', () => {
+    it('sem nenhuma fonte é false', () => {
+      expect(reader().autoCompactOff(project)).toBe(false);
+      expect(reader().autoCompactOff(null)).toBe(false);
+    });
+
+    it('DISABLE_AUTO_COMPACT ou DISABLE_COMPACT verdadeiro no env de qualquer camada ou do processo', () => {
+      for (const name of ['DISABLE_AUTO_COMPACT', 'DISABLE_COMPACT']) {
+        expect(reader({ [name]: '1' }).autoCompactOff(null)).toBe(true);
+        expect(reader({ [name]: 'TRUE' }).autoCompactOff(null)).toBe(true);
+        // O Claude Code também aceita yes e on (mesmo teste de verdadeiro das outras variáveis).
+        expect(reader({ [name]: 'yes' }).autoCompactOff(null)).toBe(true);
+        expect(reader({ [name]: 'On' }).autoCompactOff(null)).toBe(true);
+        write(projLocal(), { env: { [name]: 'true' } });
+        expect(reader().autoCompactOff(project)).toBe(true);
+        fs.rmSync(projLocal());
+        write(projSettings(), { env: { [name]: '1' } });
+        expect(reader().autoCompactOff(project)).toBe(true);
+        fs.rmSync(projSettings());
+        write(userSettings, { env: { [name]: ' True ' } });
+        expect(reader().autoCompactOff(null)).toBe(true);
+        fs.rmSync(userSettings);
+      }
+    });
+
+    it('valores falsos ou estranhos não desligam', () => {
+      for (const v of ['0', 'false', '', 'talvez']) {
+        expect(reader({ DISABLE_AUTO_COMPACT: v, DISABLE_COMPACT: v }).autoCompactOff(null)).toBe(false);
+        write(userSettings, { env: { DISABLE_AUTO_COMPACT: v } });
+        expect(reader().autoCompactOff(null)).toBe(false);
+      }
+    });
+
+    it('autoCompactEnabled false em qualquer settings ou no .claude.json', () => {
+      write(projLocal(), { autoCompactEnabled: false });
+      expect(reader().autoCompactOff(project)).toBe(true);
+      expect(reader().autoCompactOff(null)).toBe(false);
+      fs.rmSync(projLocal());
+      write(projSettings(), { autoCompactEnabled: false });
+      expect(reader().autoCompactOff(project)).toBe(true);
+      fs.rmSync(projSettings());
+      write(userSettings, { autoCompactEnabled: false });
+      expect(reader().autoCompactOff(null)).toBe(true);
+      write(userSettings, { autoCompactEnabled: true });
+      expect(reader().autoCompactOff(null)).toBe(false);
+      write(claudeJson, { autoCompactEnabled: false });
+      expect(reader().autoCompactOff(null)).toBe(true);
+    });
   });
 });
