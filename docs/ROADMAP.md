@@ -80,7 +80,8 @@ restrito ao workspace, a lista `TodoWrite` (main agent + sub-agents) e o uso de 
 
 > ## 🧭 Mudança de cenário — Claude Code 2.1.317 a 2.1.337 (varredura 2026-12-04)
 >
-> - **📐 O medidor de contexto deixou de avisar antes da compactação (2.1.334).** O auto-compact
+> - **✅ O medidor de contexto deixou de avisar antes da compactação (2.1.334) — corrigido na 0.25.0
+>   (2026-12-05).** O auto-compact
 >   passou para perto de **400K** nos modelos de 1M (*"rolling out"*), e a 2.1.336 mudou o
 >   `used_percentage` do statusline para contar contra essa janela, como o `/context`. O indicador da
 >   extensão oficial já conta assim (2.1.335). O painel divide pela janela do modelo. Medido: as três
@@ -336,7 +337,8 @@ de tokens do 0.3.0).
   já vem sem o sufixo e o `ONE_M_FAMILY` não depende dele. [#105738](https://github.com/anthropics/claude-code/issues/105738) relata janela de 400k no Opus 5.5
   (um caso, só com print, não verificado); aqui a ponte segue informando 1.000.000 na 2.1.314.
 
-- **📐 Achado (varredura 2026-12-04) — o medidor não avisa antes da compactação.** A 2.1.334 mudou o
+- **✅ Achado (varredura 2026-12-04) — o medidor não avisa antes da compactação. Entregue na 0.25.0
+  (2026-12-05), ver o fim deste bloco.** A 2.1.334 mudou o
   auto-compact *"to near 400K on most current 1M models, `-p` and SDK runs too (rolling out; on now
   with third-party providers or telemetry off)"*. A 2.1.335 corrigiu o indicador da extensão oficial
   *"showing full after a session went back from the 400K auto-compact window to 1M"* (ele conta contra
@@ -362,8 +364,19 @@ de tokens do 0.3.0).
   painel discordando dos dois.
   **✅ Decisão 2026-12-04:** o percentual segue **sempre** a base do indicador oficial, ou seja, o ponto
   de compactação (o mesmo do `/context` e do `used_percentage` do statusline), e não a janela inteira. A
-  janela do modelo fica só no tooltip. Falta o desenho: de onde vem o ponto quando nada local o informa,
-  e como tratar sessões anteriores à 2.1.334. 📐 a planejar.
+  janela do modelo fica só no tooltip.
+  **✅ Entregue na 0.25.0 (2026-12-05).** Só troca a base com prova local, nunca supõe 400K (decisão
+  2026-12-05). A proposta acima (base "provável" e marca na barra) foi descartada. A ordem das fontes é:
+  1. a configuração, resolvida como o Claude Code resolve (conferido no binário da 2.1.337): o
+     `CLAUDE_CODE_AUTO_COMPACT_WINDOW` vence o `autoCompactWindow` por modelo do `/autocompact`; o
+     `"auto"` vai para o `autoCompactWindowsCache`; o teto é a janela do modelo;
+  2. a última compactação por limite da própria sessão, com o `preTokens` como base, então 100% quer
+     dizer "compacta agora" e o painel fica alguns pontos acima do `/context`;
+  3. o último ponto visto naquele modelo, guardado em `.vscode-todos-bridge/compaction-points.json`;
+  4. sem prova, a janela inteira, como antes.
+
+  Corte por versão: 2.1.334. Ponto vencido: acima de 110%. Com o auto-compact desligado, não há base.
+  Specs e planos em `docs/superpowers/` (locais).
   **Junto:** a 2.1.323 passou a tratar modelo **desconhecido** como 1M (*"use `/autocompact` to compact
   earlier, or `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` to keep 200K"*), e a 2.1.325 fez o
   `CLAUDE_CODE_MAX_CONTEXT_TOKENS` definir a janela de ids `claude-*` não reconhecidos. O nosso
@@ -481,8 +494,9 @@ de tokens do 0.3.0).
   `peerFeatures`, `bridgeSessionId`, `pidDomain` e `nameSince`. O `status` é o estado da sessão viva sem
   inferir pelo transcript, o que [#94620](https://github.com/anthropics/claude-code/issues/94620) pede; não lemos hoje. A lista de sessões da extensão oficial não
   pega arquivos novos sem reload ([#113740](https://github.com/anthropics/claude-code/issues/113740), [#110679](https://github.com/anthropics/claude-code/issues/110679), [#113140](https://github.com/anthropics/claude-code/issues/113140)); a nossa observa o disco.
-- **🐛 Provável bug nosso (varredura 2026-12-04) — workspace aberto na raiz de um compartilhamento
-  UNC** ([#112690](https://github.com/anthropics/claude-code/issues/112690)): o Claude Code grava em `--server-share-`, porque o `path.resolve` mantém a barra final em
+- **✅ Corrigido na 0.25.0 (2026-12-05) — workspace aberto na raiz de um compartilhamento
+  UNC** (achado da varredura 2026-12-04; o `cwdCandidates` agora inclui `path.win32.resolve(cwd)` no
+  Windows) ([#112690](https://github.com/anthropics/claude-code/issues/112690)): o Claude Code grava em `--server-share-`, porque o `path.resolve` mantém a barra final em
   `\\server\share\`, e o VS Code entrega `\\server\share`. O `cwdCandidates`
   ([transcriptPaths.ts:10](../src/services/transcriptPaths.ts#L10)) não tenta a forma com a barra, então o painel não acha as sessões.
   Conferido no Node: `path.win32.resolve('\\\\server\\share')` devolve `\\server\share\`, e o
@@ -736,7 +750,7 @@ valendo como backlog.)*
   shortId duplicado no picker).
 - **Divergências aceitas:** onboarding (JetBrains não tem walkthrough nativo — coberto pelo
   prompt de hook + estados vazios); sem UI de settings dedicada (PropertiesComponent).
-- **Follow-ups no ledger:** `resolveClaudeDir` do VS Code consultar `CLAUDE_CONFIG_DIR`;
+- **Follow-ups no ledger:** `resolveClaudeDir` do VS Code consultar `CLAUDE_CONFIG_DIR` (✅ 0.25.0);
   persistência do pin no JetBrains; erro real no toast de falha de hook; Configurable de
   settings; limpar `pending` no `onDead`.
 
@@ -1630,7 +1644,7 @@ na 2.1.314): segue como relato de terceiro, sem ação.
 - **A avaliar:** `CLAUDE_CONFIG_DIR` custom (#78843) — assumimos `~/.claude` em vários pontos;
   respeitar a env var é barato e cobre esses usuários. Já existe como follow-up no ledger do
   item 24 (*"`resolveClaudeDir` do VS Code consultar `CLAUDE_CONFIG_DIR`"*); esta issue é a
-  evidência externa de que vale priorizar. 🔍
+  evidência externa de que vale priorizar. ✅ Corrigido na 0.25.0 (ver #112381 abaixo).
 - **Reforço (varredura 2026-08-10)** — dois sub-temas distintos:
   - **Retenção de 30 dias virou revolta:** [#82084](https://github.com/anthropics/claude-code/issues/82084)
     transcripts deletados sem aviso nem recuperação ·
@@ -1770,7 +1784,7 @@ na 2.1.314): segue como relato de terceiro, sem ação.
     duas gravam).
   - **Antes de ler o `custom-title`** (lacuna acima): [#106974](https://github.com/anthropics/claude-code/issues/106974) relata nomes de sessão vazando para
     transcripts de outras sessões (`ai-title`/`custom-title`). Conferir o `sessionId` do record.
-  - **🐛 `CLAUDE_CONFIG_DIR` ignorado no VS Code** ([#112381](https://github.com/anthropics/claude-code/issues/112381)): a pasta de dados pode estar fora de `~/.claude`
+  - **✅ `CLAUDE_CONFIG_DIR` ignorado no VS Code — corrigido na 0.25.0 (2026-12-05)** ([#112381](https://github.com/anthropics/claude-code/issues/112381)): a pasta de dados pode estar fora de `~/.claude`
     por uma variável definida em `claudeCode.environmentVariables`, que a extensão oficial respeita na
     lista de sessões. O `resolveClaudeDir` ([extension.ts:369](../src/extension.ts#L369)) lê só o `claudeTodos.claudeDir` e
     cai em `~/.claude`, e o hook fixa `~/.claude/.vscode-todos-bridge` ([sessionStart.ts:26](../src/hooks/sessionStart.ts#L26)); o plugin
@@ -2429,10 +2443,11 @@ o lado oficial). E o teste de Code Mode com `claude -p` não entrou no modo: nã
 
 **Resultados:**
 - **📐 Item 2:** o medidor não avisa antes da compactação (36–37% no disparo, 2.1.335). Decidido no mesmo
-  dia: o percentual segue sempre a base do indicador oficial (o ponto de compactação). Junto: modelo
-  desconhecido = 1M.
+  dia: o percentual segue sempre a base do indicador oficial (o ponto de compactação). ✅ Entregue na
+  0.25.0. Junto, ainda aberto: modelo desconhecido = 1M.
 - **🐛 Lacunas nossas:** agentes de Workflow fora da árvore, da tabela e do dashboard (item 13);
-  `CLAUDE_CONFIG_DIR` ignorado no VS Code (R3); raiz de compartilhamento UNC (item 5, provável).
+  `CLAUDE_CONFIG_DIR` ignorado no VS Code (R3, ✅ 0.25.0); raiz de compartilhamento UNC (item 5,
+  ✅ 0.25.0).
 - **Sinais novos a aproveitar:** `agent_ask_notice` (sub-agent esperando permissão, item 22),
   `session.state` no mod (item 25) e `status` no registro de sessões (item 5).
 - **A verificar:** Code Mode e a lista (R2); retomar com cópia para arquivo novo na 2.1.337 (R5 e R3).
