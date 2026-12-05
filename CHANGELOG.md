@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - **The panel now finds your sessions when Claude Code keeps its data outside `~/.claude`.** It reads `CLAUDE_CONFIG_DIR` from the Claude Code extension's environment variables or from the environment, and the session hook writes to the same folder.
+- **Workspaces opened at the root of a network share (`\\server\share`) show their sessions again.** Claude Code stores them under the path with a trailing backslash, and the panel now looks there too.
 
 ## [0.24.0] - 2026-11-06
 
