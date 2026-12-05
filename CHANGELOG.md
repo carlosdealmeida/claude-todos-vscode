@@ -4,14 +4,12 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.25.0] - 2026-12-05
 
 ### Changed
-
 - **The context meter now warns before Claude Code compacts.** On 1M models Claude Code can compact near 400K, so the meter counted against the full window and was still green at about 37% when compaction hit. Once the panel has proof of the compaction point (your auto-compact settings, a compaction in this session, or the last one seen on the same model), it counts against that point and marks it with "~" when it comes from a compaction. The full window stays in the tooltip.
 
 ### Fixed
-
 - **The panel now finds your sessions when Claude Code keeps its data outside `~/.claude`.** It reads `CLAUDE_CONFIG_DIR` from the Claude Code extension's environment variables or from the environment, and the session hook writes to the same folder.
 - **Workspaces opened at the root of a network share (`\\server\share`) show their sessions again.** Claude Code stores them under the path with a trailing backslash, and the panel now looks there too.
 
