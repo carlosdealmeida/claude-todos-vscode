@@ -53,6 +53,9 @@ export interface AgentUsage {
   currentVersion?: string; // versão do Claude Code que gravou essa mesma entrada (record.version)
 }
 
+/** De onde veio o número que o medidor de contexto usa como divisor. */
+export type ContextBasis = 'config' | 'session' | 'remembered';
+
 export interface ContextUsage {
   tokens: number;  // input + cache da última mensagem do transcript principal
   limit: number;   // 200_000 | 1_000_000 (estimado) ou a janela exata da ponte
