@@ -15,14 +15,22 @@ const mode = params.get('mode') === 'light' ? 'light' : 'dark';
 const theme = params.get('theme') ?? 'classic';
 const shotCase = (params.get('case') ?? 'live') as ShotCase;
 const shot = script as unknown as ShotScript;
-// Casos só das checagens de comportamento, fora das imagens. Map, e não objeto:
-// o caso vem da URL, e num objeto `?case=constructor` ou `?case=toString` chamaria
-// o que vem do protótipo (CodeQL js/unvalidated-dynamic-method-call).
-const checkOnly = new Map<string, typeof narrowSnapshot>([
-  ['narrow', narrowSnapshot],
-  ['many', manyTasksSnapshot],
-  ['nolive', noLiveSnapshot],
-]);
+// Casos só das checagens de comportamento, fora das imagens. Switch com chamadas
+// diretas, e não tabela: o caso vem da URL, e chamar o que uma tabela devolve para
+// ele é o que o CodeQL aponta (js/unvalidated-dynamic-method-call). Num objeto,
+// `?case=constructor` chama o que vem do protótipo; num Map, o get devolve undefined.
+function checkOnlySnapshot(c: string, s: ShotScript) {
+  switch (c) {
+    case 'narrow':
+      return narrowSnapshot(s);
+    case 'many':
+      return manyTasksSnapshot(s);
+    case 'nolive':
+      return noLiveSnapshot(s);
+    default:
+      return undefined;
+  }
+}
 
 // Simula os dois sinais de modo: a classe que o VS Code poe no body e o
 // data-theme que o theme.css do site usa para trocar as --vscode-*.
@@ -55,7 +63,7 @@ const bridge: WebviewBridge = {
     send({ type: 'locale', locale: 'pt-br' });
     send({ type: 'appearance', theme: theme as never });
     if (shotCase === 'error') send({ type: 'error', message: 'sidecar terminated' });
-    else send({ type: 'snapshot', snapshot: checkOnly.get(shotCase)?.(shot) ?? caseSnapshot(shotCase, shot) });
+    else send({ type: 'snapshot', snapshot: checkOnlySnapshot(shotCase, shot) ?? caseSnapshot(shotCase, shot) });
   },
 };
 (window as unknown as { __claudeTodosDemo: WebviewBridge }).__claudeTodosDemo = bridge;
