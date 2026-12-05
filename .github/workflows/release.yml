@@ -15,10 +15,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # O @vscode/vsce 4 exige Node 22.12+ (faz require() de ESM).
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -47,18 +47,18 @@ jobs:
           echo "vsix=$VSIX" >> "$GITHUB_OUTPUT"
 
       - name: Upload .vsix as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vsix
           path: ${{ steps.package.outputs.vsix }}
 
       # --- JetBrains plugin -------------------------------------------------
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       - name: Resolve plugin version
         run: |
@@ -73,13 +73,13 @@ jobs:
         run: ./gradlew -PpluginVersion="$PLUGIN_VERSION" buildPlugin --console=plain
 
       - name: Upload plugin zip as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: jetbrains-plugin
           path: jetbrains/build/distributions/*.zip
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           files: |
