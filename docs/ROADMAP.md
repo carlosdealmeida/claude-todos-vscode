@@ -78,6 +78,32 @@ restrito ao workspace, a lista `TodoWrite` (main agent + sub-agents) e o uso de 
 > - **Terceiro formato de lista, só no desktop:** `mcp__ccd_turn__update_plan`, que não lemos. Ver
 >   **R2**.
 
+> ## 🧭 Mudança de cenário — Claude Code 2.1.317 a 2.1.337 (varredura 2026-12-04)
+>
+> - **📐 O medidor de contexto deixou de avisar antes da compactação (2.1.334).** O auto-compact
+>   passou para perto de **400K** nos modelos de 1M (*"rolling out"*), e a 2.1.336 mudou o
+>   `used_percentage` do statusline para contar contra essa janela, como o `/context`. O indicador da
+>   extensão oficial já conta assim (2.1.335). O painel divide pela janela do modelo. Medido: as três
+>   compactações por limite da 2.1.335 nesta máquina (fora as ociosas) dispararam com 368K, 369K e
+>   392K, e o painel marcava **36–37%, verde**. Ver **item 2**.
+> - **🐛 Lacuna nossa: agentes de Workflow fora do painel.** Os transcripts dos agentes que o
+>   `Workflow` lança ficam em `<sessão>/subagents/workflows/wf_<id>/agent-*.jsonl`, e os três leitores
+>   (árvore, tabela de tokens e dashboard) só listam `subagents/agent-*.jsonl`. O agent map oficial
+>   tem o mesmo buraco ([#112852](https://github.com/anthropics/claude-code/issues/112852)). Ver **item 13**.
+> - **Retomar pode copiar a conversa para um arquivo novo** ([#114125](https://github.com/anthropics/claude-code/issues/114125), 2.1.337, WSL): retomar e mandar
+>   para o background grava um `.jsonl` novo com a conversa inteira e um record `derived-from` com
+>   `"via": "fork"`. Aqui (até a 2.1.335) os 98 `derived-from` ficam no próprio arquivo e há **0**
+>   `requestId` em dois arquivos. É o achado 4 do **R5** chegando ao caminho comum.
+> - **Sinais novos de espera:** o main recebe o attachment `agent_ask_notice` quando um sub-agent
+>   espera permissão (2.1.327), o mod ganhou o evento `session.state` (`busy`, `waiting`, `idle`;
+>   2.1.333) e o `~/.claude/sessions/{pid}.json` passou a trazer `status` (`busy`/`idle`). Ver itens
+>   **22**, **25** e **5**.
+> - **Code Mode (2.1.323, experimental):** o Claude escreve JavaScript que chama as ferramentas, e
+>   [#113552](https://github.com/anthropics/claude-code/issues/113552) mostra `TaskCreate` rodando de dentro do script. Não sabemos se o transcript ainda
+>   grava essas chamadas como `tool_use`; se não gravar, a lista some nesse modo. Ver **R2**.
+> - **Modelo desconhecido passou a valer 1M (2.1.323)**; o nosso `contextLimitFor` segue em 200K
+>   para nomes que não reconhece. Ver item 2.
+
 ## Validação de mercado (já entregue pela extensão)
 
 Issues que pedem exatamente o que a extensão já faz. Não são trabalho — servem de validação e
@@ -112,7 +138,7 @@ material para README/divulgação. Comentários já postados com disclosure de a
 | [#79155](https://github.com/anthropics/claude-code/issues/79155) | fechada 2026-08-17 ("já disponível") | Indicador **persistente** de uso de contexto (não só o aviso perto do limite) | = item 2, entregue na 0.4.0. ✅ Comentado 2026-07-27. **Fechada por bcherny**: "já dá via statusline (`context_window.used_percentage`)" — resposta oficial ao pedido; nosso diferencial passa a ser o semáforo + barra **no painel**, não a existência do indicador. |
 | [#81039](https://github.com/anthropics/claude-code/issues/81039) | aberta | Desktop sub-reporta a janela de contexto — `/context` mostra denominador de 200.0K em sessão que passa disso | Valida que a detecção de janela é dor real, e não só nossa (ver item 2). |
 | [#78745](https://github.com/anthropics/claude-code/issues/78745) / [#78747](https://github.com/anthropics/claude-code/issues/78747) | abertas | Expor tokens restantes como env var pro statusline | Nós já mostramos sem depender do harness. |
-| [#78595](https://github.com/anthropics/claude-code/issues/78595) | aberta | Extensão VS Code: indicadores de status na lista de sessões + notificação quando sessão em background termina | = item 14 (entregue) + 5(a) (**não** entregue: seguimos uma sessão por vez). ✅ Comentado 2026-07-27 com os dois limites. |
+| [#78595](https://github.com/anthropics/claude-code/issues/78595) | `DUPLICATE` da #57230 (2026-12-04) | Extensão VS Code: indicadores de status na lista de sessões + notificação quando sessão em background termina | = item 14 (entregue) + 5(a) (**não** entregue: seguimos uma sessão por vez). ✅ Comentado 2026-07-27 com os dois limites. |
 | [#78960](https://github.com/anthropics/claude-code/issues/78960) | `COMPLETED` | Sidebar mostra "Running" para sessão já concluída | Cluster de estado errado no painel nativo; nosso modelo é derivado do transcript. |
 | [#79281](https://github.com/anthropics/claude-code/issues/79281) | aberta | Agents view: marcar a sessão main e usar cor para manter o paralelo legível | = nossa árvore (0.9.0) com badge de tipo colorido. **Não comentar:** é a agents view do **TUI**, outra superfície. |
 | [#78692](https://github.com/anthropics/claude-code/issues/78692) | aberta | Sidebar do desktop deveria mostrar **todas** as sessões de `~/.claude/projects/` | Munição para a decisão de posicionamento do item 8. |
@@ -194,6 +220,23 @@ material para README/divulgação. Comentários já postados com disclosure de a
 | [#104475](https://github.com/anthropics/claude-code/issues/104475) / [#103885](https://github.com/anthropics/claude-code/issues/103885) / [#106717](https://github.com/anthropics/claude-code/issues/106717) | abertas | Desktop: devolver o contexto ao anel | Cluster do item 2 segue vivo mesmo com #102094 fechada (10-23, 21 reações). Desktop → **não comentar**. |
 | [#106356](https://github.com/anthropics/claude-code/issues/106356) | aberta | Painel enxuto com as sessões esperando uma ação do usuário | Itens 14/22. Desktop/agent view → não comentar. |
 | [#106253](https://github.com/anthropics/claude-code/issues/106253) / [#106621](https://github.com/anthropics/claude-code/issues/106621) | abertas, `platform:vscode` | Datas em en-US fixo na extensão oficial; pedido de interface em espanhol | Item 12. **Não comentar:** pedem mudança no produto da Anthropic. |
+
+**Achadas na varredura 2026-12-04 (ainda sem comentário nosso):**
+
+| Issue | Estado | Título | Nota |
+|---|---|---|---|
+| [#109446](https://github.com/anthropics/claude-code/issues/109446) | `COMPLETED` 2026-11-29, **41 reações**, 16 comentários | A 2.1.323 removeu o `subagentStatusLine` sem substituto: contexto, custo, modelo e esforço por agente ficaram invisíveis | Itens 6a, 13 e 20. Maior número de reações do período; o recurso voltou na 2.1.326. Um comentário resume o nosso diferencial: *"parsing logs after the fact can't drive a live display"*, e o painel faz essa leitura ao vivo. Superfície = TUI → **não comentar**; material de divulgação. |
+| [#113097](https://github.com/anthropics/claude-code/issues/113097) | aberta, `platform:vscode` | Painel lateral com o mapa de passos da sessão e nomes legíveis | = o painel (lista + árvore). Candidata a comentário com disclosure. |
+| [#112852](https://github.com/anthropics/claude-code/issues/112852) / [#110310](https://github.com/anthropics/claude-code/issues/110310) | aberta / `COMPLETED` | Extensão VS Code: "0 agents" com Workflow rodando e agent map sem os agentes dele; tarefas em background fora da contagem | Item 13. **A nossa árvore tem o mesmo buraco com Workflow** (ver item 13): não comentar antes de corrigir. |
+| [#113740](https://github.com/anthropics/claude-code/issues/113740) / [#110679](https://github.com/anthropics/claude-code/issues/110679) / [#113140](https://github.com/anthropics/claude-code/issues/113140) | abertas, `platform:vscode` | A lista de sessões da extensão oficial não pega arquivos novos no disco sem reload | Item 5: o nosso picker observa o disco. |
+| [#112270](https://github.com/anthropics/claude-code/issues/112270) / [#110495](https://github.com/anthropics/claude-code/issues/110495) / [#110988](https://github.com/anthropics/claude-code/issues/110988) / [#109843](https://github.com/anthropics/claude-code/issues/109843) / [#108366](https://github.com/anthropics/claude-code/issues/108366) / [#109497](https://github.com/anthropics/claude-code/issues/109497) / [#111446](https://github.com/anthropics/claude-code/issues/111446) / [#108748](https://github.com/anthropics/claude-code/issues/108748) | #110495 e #110988 `DUPLICATE`, #109843 `NOT_PLANNED` (o autor desistiu), as demais abertas | Modelo ou esforço do sub-agent errado ou invisível (painel de sub-agent do VS Code, statusline, agent view, `/workflows`, desktop) | 23º a 30º casos (item 20). #112270 é na extensão VS Code: o painel mostra "Fable 5.2" para sub-agents em Opus. |
+| [#107010](https://github.com/anthropics/claude-code/issues/107010) / [#109809](https://github.com/anthropics/claude-code/issues/109809) | abertas | Hora da última atividade de cada agente em background; idade e última saída das tarefas em background | Ideia nova no item 13: os timestamps por nó já estão no transcript. |
+| [#111205](https://github.com/anthropics/claude-code/issues/111205) / [#106750](https://github.com/anthropics/claude-code/issues/106750) | abertas | Barra de perguntas pendentes; painel único de permissões entre sessões | Item 22-ext e o sinal novo `agent_ask_notice` (item 22). |
+| [#112866](https://github.com/anthropics/claude-code/issues/112866) / [#112724](https://github.com/anthropics/claude-code/issues/112724) / [#112188](https://github.com/anthropics/claude-code/issues/112188) | abertas | Quando cada task foi criada e alterada; descrição da task; de que ferramenta vem a lista | Ideias para a lista: o transcript tem o timestamp de cada chamada, e a `description` do `TaskCreate` não é lida hoje (só o `subject`). |
+| [#112794](https://github.com/anthropics/claude-code/issues/112794) / [#112862](https://github.com/anthropics/claude-code/issues/112862) | abertas | Desktop: tasks criadas antes de uma compactação aparecem como "Task #N" | Imunes: lemos o arquivo inteiro, inclusive o trecho anterior à compactação. |
+| [#113638](https://github.com/anthropics/claude-code/issues/113638) / [#114063](https://github.com/anthropics/claude-code/issues/114063) / [#109439](https://github.com/anthropics/claude-code/issues/109439) / [#112855](https://github.com/anthropics/claude-code/issues/112855) / [#110675](https://github.com/anthropics/claude-code/issues/110675) | abertas | Auto-compact perto de 400K sem aviso; `used_percentage` contra a janela de compactação; compactação a ~12%; indicador de compactação ociosa na IDE; rótulo confuso no painel de contexto | Item 2: ver a mudança de cenário no topo. |
+| [#108319](https://github.com/anthropics/claude-code/issues/108319) | aberta | O desktop pula um transcript inteiro por causa de uma linha malformada | Imunes: o parser pula só a linha. |
+| [#112032](https://github.com/anthropics/claude-code/issues/112032) / [#107829](https://github.com/anthropics/claude-code/issues/107829) / [#113236](https://github.com/anthropics/claude-code/issues/113236) | abertas | Uso por sessão entre dispositivos; uso do side agent; tarefas em background no JSON do statusline | Itens 6a e 16. |
 
 
 ---
@@ -292,6 +335,42 @@ de tokens do 0.3.0).
   na mensagem seguinte. A 2.1.311 tirou o `[1m]` dos nomes de modelo onde ele não muda nada; o disco
   já vem sem o sufixo e o `ONE_M_FAMILY` não depende dele. [#105738](https://github.com/anthropics/claude-code/issues/105738) relata janela de 400k no Opus 5.5
   (um caso, só com print, não verificado); aqui a ponte segue informando 1.000.000 na 2.1.314.
+
+- **📐 Achado (varredura 2026-12-04) — o medidor não avisa antes da compactação.** A 2.1.334 mudou o
+  auto-compact *"to near 400K on most current 1M models, `-p` and SDK runs too (rolling out; on now
+  with third-party providers or telemetry off)"*. A 2.1.335 corrigiu o indicador da extensão oficial
+  *"showing full after a session went back from the 400K auto-compact window to 1M"* (ele conta contra
+  a janela de compactação), e a 2.1.336 levou o `used_percentage` do statusline para a mesma base
+  (*"like `/context`; for the full window, use `total_input_tokens / context_window_size`"*). O painel
+  divide pela janela do modelo, e a ponte também informa a janela inteira (`window: 1000000`,
+  `percent: 31` com 310K na 2.1.335), então ela não resolve.
+  **Medido no disco (40 dias):** das 122 compactações automáticas da 2.1.317 à 2.1.333, 119 são
+  ociosas (`precomputed: true`); as outras três pararam em 220K, 969K e 971K (as duas últimas no limite
+  de 1M). Na
+  2.1.335 vieram três compactações por limite, com 368.203, 369.185 e 391.613 tokens, e naquele momento
+  o painel mostrava **36,3%, 36,6% e 36,6%**, verde. Com o semáforo em 60/85, o amarelo nunca chega antes
+  da compactação. Explica o #105738 acima ("400k" no Opus 5.5) e os relatos do período ([#113638](https://github.com/anthropics/claude-code/issues/113638),
+  [#114063](https://github.com/anthropics/claude-code/issues/114063), [#109439](https://github.com/anthropics/claude-code/issues/109439)).
+  **O que dá para ler localmente:** `autoCompactWindow` nos settings (usuário e projeto),
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` e `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` no `env`, o
+  `autoCompactWindowsCache` por modelo no `~/.claude.json` (vazio nesta máquina) e, depois da primeira
+  compactação por limite, o `preTokens` dela. O padrão "perto de 400K" vale só onde o rollout chegou, e
+  isso não fica gravado em nenhum lugar que conhecemos.
+  **Proposta:** o semáforo passa a medir contra o ponto de compactação quando ele é conhecido ou
+  provável (modelo de 1M e versão ≥ 2.1.334 → ~400K), com a janela inteira no tooltip, e a barra ganha
+  uma marca no ponto de compactação. É a base do indicador oficial e do `/context`; manter 1M deixa o
+  painel discordando dos dois.
+  **✅ Decisão 2026-12-04:** o percentual segue **sempre** a base do indicador oficial, ou seja, o ponto
+  de compactação (o mesmo do `/context` e do `used_percentage` do statusline), e não a janela inteira. A
+  janela do modelo fica só no tooltip. Falta o desenho: de onde vem o ponto quando nada local o informa,
+  e como tratar sessões anteriores à 2.1.334. 📐 a planejar.
+  **Junto:** a 2.1.323 passou a tratar modelo **desconhecido** como 1M (*"use `/autocompact` to compact
+  earlier, or `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` to keep 200K"*), e a 2.1.325 fez o
+  `CLAUDE_CODE_MAX_CONTEXT_TOKENS` definir a janela de ids `claude-*` não reconhecidos. O nosso
+  `contextLimitFor` ([usageParser.ts:26](../src/services/usageParser.ts#L26)) segue em 200K para nome desconhecido (gateways, ARNs) e só
+  corrige depois de passar de 200K. Alinhar com o Claude Code: desconhecido = 1M, a não ser com
+  `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`. O Fable 5.2 (2.1.321) já casa o `fable` da regex; o desktop com a
+  2.1.317 embutida rodou o Fable 5.2 em 200K por falta de catálogo ([#108640](https://github.com/anthropics/claude-code/issues/108640)), sem efeito aqui.
 
 ### 3. Visibilidade de custo: cached vs uncached ✅ ENTREGUE (0.5.0)
 - **Issue:** [#44779](https://github.com/anthropics/claude-code/issues/44779) — labels `area:cost`, `area:tui`, `area:statusline`
@@ -397,6 +476,18 @@ de tokens do 0.3.0).
   uma forma oficial de listar as sessões rodando e o estado de cada uma (o autor monta isso com
   hooks e `pgrep`; nós lemos `~/.claude/sessions/{pid}.json`). A 2.1.271 corrigiu do lado deles
   a lista vazia em drive `subst`/mapeado; o risco #78466 acima segue sem teste do nosso lado.
+- **Reforço (varredura 2026-12-04):** o `~/.claude/sessions/{pid}.json` ganhou `status` (`busy`/`idle`)
+  e `statusUpdatedAt` (5 de 5 arquivos, 2.1.332 e 2.1.335), além de `messagingSocketPath`,
+  `peerFeatures`, `bridgeSessionId`, `pidDomain` e `nameSince`. O `status` é o estado da sessão viva sem
+  inferir pelo transcript, o que [#94620](https://github.com/anthropics/claude-code/issues/94620) pede; não lemos hoje. A lista de sessões da extensão oficial não
+  pega arquivos novos sem reload ([#113740](https://github.com/anthropics/claude-code/issues/113740), [#110679](https://github.com/anthropics/claude-code/issues/110679), [#113140](https://github.com/anthropics/claude-code/issues/113140)); a nossa observa o disco.
+- **🐛 Provável bug nosso (varredura 2026-12-04) — workspace aberto na raiz de um compartilhamento
+  UNC** ([#112690](https://github.com/anthropics/claude-code/issues/112690)): o Claude Code grava em `--server-share-`, porque o `path.resolve` mantém a barra final em
+  `\\server\share\`, e o VS Code entrega `\\server\share`. O `cwdCandidates`
+  ([transcriptPaths.ts:10](../src/services/transcriptPaths.ts#L10)) não tenta a forma com a barra, então o painel não acha as sessões.
+  Conferido no Node: `path.win32.resolve('\\\\server\\share')` devolve `\\server\share\`, e o
+  `encodeCwdToProjectDir` dá `--server-share-` só nessa forma. Subpastas do compartilhamento não são
+  afetadas. Correção barata: incluir `path.resolve(cwd)` entre os candidatos no Windows, com teste.
 
 ### 10. Mostrar o uso da sessão mesmo sem todos (painel "early") ✅ ENTREGUE (0.6.0)
 - **Origem:** observação de uso — antes o painel só aparecia quando havia `TodoWrite`; sem todos, caía no `EmptyState`. Mas agora temos tokens/contexto/cache, que existem assim que a sessão tem qualquer atividade.
@@ -600,6 +691,22 @@ valendo como backlog.)*
   enquanto ainda rodam — ver **R6**. **Concorrência:** a extensão oficial lançou o agent map
   (2.1.269; ver o aviso no topo), mas erra a hierarquia aninhada ([#98118](https://github.com/anthropics/claude-code/issues/98118): nós de nível 2+
   pendurados no main, "Tool calls (0)"); a nossa ligação por `toolUseId` acerta.
+- **🐛 Lacuna (varredura 2026-12-04) — os agentes de Workflow não aparecem.** O `Workflow` grava os
+  agentes dele em `<sessão>/subagents/workflows/wf_<id>/agent-<id>.jsonl`, com o `agent-<id>.meta.json`
+  (`agentType: "workflow-subagent"`, `model`, `description`, `workflowPhase`, `inWorkflowRun: true`) e
+  um `journal.jsonl` (`launched`, `started` e `result`, com `label` e `phase`); o script e o nome da run
+  ficam em `<sessão>/workflows/wf_<id>.json`. A árvore ([todosParser.ts:329](../src/services/todosParser.ts#L329)), a tabela de tokens
+  ([usageParser.ts:188](../src/services/usageParser.ts#L188)) e o dashboard ([projectUsageService.ts:83](../src/services/projectUsageService.ts#L83)) só listam
+  `subagents/agent-*.jsonl` e não descem para `workflows/`. Efeito: com um Workflow rodando, a árvore
+  não mostra os agentes dele, e os tokens deles ficam fora da tabela e do dashboard. É o [#112852](https://github.com/anthropics/claude-code/issues/112852) do
+  nosso lado; a linha da tabela de validação que dá [#83181](https://github.com/anthropics/claude-code/issues/83181) como entregue (tokens de todos os agentes
+  do workflow) não vale para esse formato. Aqui: 2 runs (2.1.330), um agente em cada. **Correção:** ler
+  também `subagents/workflows/*/agent-*.jsonl`, pendurar os agentes num nó do Workflow (nome pelo
+  `meta.name` do script, fase pelo `workflowPhase`) e somar os tokens na tabela e no dashboard.
+- **Ideia (varredura 2026-12-04) — última atividade por nó:** [#107010](https://github.com/anthropics/claude-code/issues/107010) e [#109809](https://github.com/anthropics/claude-code/issues/109809) pedem a hora da
+  última atividade de agentes e tarefas em background (*"a wait that hung for 12 hours looks the same as
+  one started a minute ago"*). O transcript de cada nó já traz o timestamp do último record; um "há 3 min"
+  no nó custa pouco e ajuda no caso do R6 (agente esperando o próprio shell).
 
 ### 14. Notificações — sessão terminou / aguardando input ✅ ENTREGUE (0.10.0)
 - **Origem:** dor nº 1 de sessões longas — o agente termina (ou fica parado numa pergunta) e o
@@ -921,6 +1028,17 @@ valendo como backlog.)*
   está à vista. (2) [#93672](https://github.com/anthropics/claude-code/issues/93672) (`COMPLETED`, corrigido na 2.1.288) e [#98373](https://github.com/anthropics/claude-code/issues/98373): o `idle_prompt`
   disparava com sub-agents em background ainda rodando. O nosso notifier provavelmente tem o
   mesmo defeito — ver **R6**.
+- **Sinal novo (varredura 2026-12-04) — sub-agent esperando permissão.** Desde a 2.1.327 o main
+  recebe um attachment `agent_ask_notice` com linhas como *"Agent X is waiting for permission to use
+  Monitor."* e, quando passa, *"No agent is known to be waiting for permission now."*. No disco: 14
+  avisos em 4 sessões (6 por Monitor, 1 por ferramenta MCP). É a metade que faltava ao notifier ("prompts
+  de permissão não chegam ao transcript", tabela no topo), para sub-agents: dá para marcar o nó como
+  "esperando permissão" e limpar quando vier a linha de que ninguém espera. Para o main, o mod ganhou o
+  evento `session.state` (`busy`, `waiting`, `idle`, 2.1.333); ver item 25. Pedidos do período:
+  [#111205](https://github.com/anthropics/claude-code/issues/111205) (barra de perguntas pendentes), [#106750](https://github.com/anthropics/claude-code/issues/106750) (painel único de permissões), [#112257](https://github.com/anthropics/claude-code/issues/112257) (sub-agent parado
+  sem opção de retomar) e, nos comentários de [#78595](https://github.com/anthropics/claude-code/issues/78595), um "+1" pedindo que sessão com trabalho em
+  background conte como ativa. No mesmo fio, o Paneherd (extensão VS Code) mostra por sessão "Working /
+  Needs permission / Has a question / Your turn / Ended", via hooks.
 
 ### 23. Background tasks (shells) no painel 🔍 a investigar · backlog comum
 - **Issues (varredura 2026-07-16):** [#75863](https://github.com/anthropics/claude-code/issues/75863)
@@ -1213,6 +1331,23 @@ valendo como backlog.)*
     banda em sessões de nuvem e Projects). Desenhar pelo mod no VS Code ainda tem arestas. Pedidos de
     API: [#105934](https://github.com/anthropics/claude-code/issues/105934), [#105919](https://github.com/anthropics/claude-code/issues/105919), [#106198](https://github.com/anthropics/claude-code/issues/106198). Sem efeito na ponte, que não desenha nem spawna: [#106737](https://github.com/anthropics/claude-code/issues/106737), [#103593](https://github.com/anthropics/claude-code/issues/103593), [#103771](https://github.com/anthropics/claude-code/issues/103771).
 
+- **Reforço (varredura 2026-12-04) — API de mods (2.1.333):**
+  - **Evento `session.state`** (`busy`, `waiting`, `idle`) e `state` em `$.session.info()`: é o "esperando
+    você" do main direto da fonte, inclusive prompt de permissão, que o transcript não mostra. Candidato
+    natural a evento novo da ponte (item 22 e notifier).
+  - **`session.end`** passou a disparar quando o Claude Code se reinicia (como no `/tui`) e com o motivo
+    novo `unload` (plugin desligado ou desinstalado). A ponte grava o `reason` sem interpretar; conferir
+    como o painel trata `unload`.
+  - `$.session.load` e o evento `session.load` (`/resume`, `/clear`, `/branch`, `/rewind`),
+    `$.session.messages` (linhas desde a última compactação), `$.state.set({ lasts: "transcript" })`
+    (valor do mod que volta no resume e no fork) e `promptCache` em `$.session.usage()`.
+  - **A janela que a ponte grava continua sendo a do modelo:** `window: 1000000` e `percent` contra 1M na
+    2.1.335 (310K → 31%). O ponto de auto-compact não está em `$.session.usage()`; ver item 2.
+  - **Pedidos do período:** [#113274](https://github.com/anthropics/claude-code/issues/113274) (o `lastRequest` do main, como o `$.agent.list()` dá aos sub-agents, e a
+    contagem de compactações), [#113641](https://github.com/anthropics/claude-code/issues/113641), [#111026](https://github.com/anthropics/claude-code/issues/111026) e [#109303](https://github.com/anthropics/claude-code/issues/109303); [#110962](https://github.com/anthropics/claude-code/issues/110962) pede separar a exibição da lista
+    das ferramentas de task para mods desenharem a própria lista (ideia (b)). [#105934](https://github.com/anthropics/claude-code/issues/105934) fechada: no
+    desktop 6.6395.0 um mod anota as linhas de Background tasks. [#103771](https://github.com/anthropics/claude-code/issues/103771) corrigida na 2.1.333.
+
 
 ### 26. Temas do painel ✅ entregue (v0.21.0–v0.23.0)
 
@@ -1451,6 +1586,19 @@ na 2.1.314): segue como relato de terceiro, sem ação.
   `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` está ligado nesta máquina; `TaskCreate` teve **0**.
 - **Decisão 2026-11-05:** `update_plan` vai para o backlog comum, prioridade baixa. Encaixa na tese
   (a lista é o coração), mas quem usa o desktop já vê a lista lá.
+- **Reforço (varredura 2026-12-04):**
+  - **Code Mode (2.1.323, experimental, opt-in):** *"Claude writes JavaScript to call its tools"*.
+    [#113552](https://github.com/anthropics/claude-code/issues/113552) (2.1.334): com `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, o `TaskCreate` roda de dentro do script, e o
+    painel de tasks da TUI nem abre. **A verificar:** se o transcript grava as chamadas feitas pelo
+    script como `tool_use` com o nome da ferramenta; se gravar só o script, a lista some nesse modo. O
+    teste de 2026-12-04 com `claude -p` e a variável ligada não entrou em Code Mode (as chamadas saíram
+    diretas: `ToolSearch` → `TodoWrite`); repetir numa sessão interativa.
+  - **No disco (40 dias):** 1.453 transcripts de sub-agent, **0** chamadas `Task*` e 72 de `TodoWrite`
+    (até a 2.1.332). [#112092](https://github.com/anthropics/claude-code/issues/112092) pede `Task*` nos sub-agents em background. Cada arquivo de sub-agent tem
+    um único modelo (1.453 de 1.453).
+  - [#108274](https://github.com/anthropics/claude-code/issues/108274) ("TodoWrite desligado na conta inteira", 2.1.319) foi retirada pelo autor. Um comentário
+    novo em #80015 (11-20) divulga o WorkLedger, um registro de tasks compartilhado via MCP: concorrente
+    indireto, com outra forma (o agente grava num serviço, não no transcript).
 
 ### R3. Integridade do transcript — a fonte de dados está ficando menos confiável ⚠️ monitorar
 - **Origem:** varredura 2026-07-25. Cluster grande e novo de perda/corrupção do `.jsonl`:
@@ -1608,6 +1756,29 @@ na 2.1.314): segue como relato de terceiro, sem ação.
     `/rename`, então uma sessão renomeada mantém o título gerado. No disco há 35 desses records, todos
     numa sessão do desktop. **Efeito na tela não verificado.**
 
+- **Reforço (varredura 2026-12-04):**
+  - **Record novo `derived-from`** (desde a 2.1.323): `{v: 1, sessionId, sessions: [{type:
+    "claude_code_session", id, via}]}`, com `via` = `resume` (47), `compact` (45) ou `subprocess` (29),
+    em 60 arquivos. Aqui o `id` é o do próprio arquivo, e o parser ignora o record (filtra por `type`).
+    Na 2.1.337, retomar e mandar para o background grava `via: "fork"` num **arquivo novo** ([#114125](https://github.com/anthropics/claude-code/issues/114125),
+    possível duplicata da #106663 acima); ver R5.
+  - **A fonte some ou não nasce:** [#113567](https://github.com/anthropics/claude-code/issues/113567) (macOS, desde a 2.1.331: nenhum `.jsonl` gravado), [#113215](https://github.com/anthropics/claude-code/issues/113215)
+    (transcript sobrescrito), [#109897](https://github.com/anthropics/claude-code/issues/109897), [#113102](https://github.com/anthropics/claude-code/issues/113102) e [#111673](https://github.com/anthropics/claude-code/issues/111673) (apagados pelo `cleanupPeriodDays` ou depois de uma
+    sessão Dispatch, ~170 de uma vez). A 2.1.335 corrigiu *"a background agent losing its task when it
+    was woken in a session that saves no transcript"*: sessão sem transcript é um modo que existe.
+  - **Dois escritores:** [#111939](https://github.com/anthropics/claude-code/issues/111939) (retomar a sessão de um segundo host abre uma segunda cópia viva, e as
+    duas gravam).
+  - **Antes de ler o `custom-title`** (lacuna acima): [#106974](https://github.com/anthropics/claude-code/issues/106974) relata nomes de sessão vazando para
+    transcripts de outras sessões (`ai-title`/`custom-title`). Conferir o `sessionId` do record.
+  - **🐛 `CLAUDE_CONFIG_DIR` ignorado no VS Code** ([#112381](https://github.com/anthropics/claude-code/issues/112381)): a pasta de dados pode estar fora de `~/.claude`
+    por uma variável definida em `claudeCode.environmentVariables`, que a extensão oficial respeita na
+    lista de sessões. O `resolveClaudeDir` ([extension.ts:369](../src/extension.ts#L369)) lê só o `claudeTodos.claudeDir` e
+    cai em `~/.claude`, e o hook fixa `~/.claude/.vscode-todos-bridge` ([sessionStart.ts:26](../src/hooks/sessionStart.ts#L26)); o plugin
+    JetBrains e o mod já leem o `CLAUDE_CONFIG_DIR`. Efeito: painel vazio, e a ponte gravando numa pasta
+    que a extensão não lê. **Correção:** `claudeTodos.claudeDir` → `CLAUDE_CONFIG_DIR` de
+    `claudeCode.environmentVariables` → `process.env.CLAUDE_CONFIG_DIR` → `~/.claude`, e o hook
+    seguindo o mesmo valor. O caso UNC está no item 5.
+
 ### R4. Performance com transcripts grandes — agora com evidência externa 🔍 a avaliar
 - **Origem:** o tema era preocupação interna sem issue; a varredura 2026-07-25 trouxe evidência
   de que o problema é real no lado oficial: [#78449](https://github.com/anthropics/claude-code/issues/78449)
@@ -1647,6 +1818,11 @@ na 2.1.314): segue como relato de terceiro, sem ação.
   que raramente. Tokens não sofrem, porque o vencedor é por `requestId`; os demais leitores não foram
   medidos nesse arquivo. Maior arquivo dos últimos 30 dias: 116 MB. A 2.1.304 parou de gravar o contexto
   do classificador em cada request (#103567). [#105484](https://github.com/anthropics/claude-code/issues/105484): `/stats` trava com transcripts de 100+ MB.
+
+- **Reforço (varredura 2026-12-04):** [#111197](https://github.com/anthropics/claude-code/issues/111197) (retomar carrega o transcript inteiro; uma sessão longa
+  chegou a **7,4 GB** de `.jsonl` e 3,6 GB de memória), [#112011](https://github.com/anthropics/claude-code/issues/112011) (atraso de digitação no CLI acima de 80 MB)
+  e [#111709](https://github.com/anthropics/claude-code/issues/111709) (transcript de sub-agent acima de 50 MiB não retoma). Acima de ~512 MB o `readFileSync` lança, e
+  os leitores devolvem vazio sem avisar. Aqui, o maior arquivo dos últimos 40 dias tem 78 MB.
 
 ### R5. Contabilidade de tokens — soma linha-a-linha infla ~2×; formato novo `usage.iterations` ✅ ENTREGUE (achados 1 e 2 · 2026-08-11 · publicado na 0.18.0)
 - **Origem:** varredura 2026-08-10 ([#84223](https://github.com/anthropics/claude-code/issues/84223),
@@ -1730,6 +1906,26 @@ na 2.1.314): segue como relato de terceiro, sem ação.
     por modelo e está no disco (62 nas versões novas). Foi catalogado como "só metadados" em 10-04, mas
     é o único número que inclui esses requests; serviria de referência para o painel dizer quanto do
     custo ele enxerga. Segundo a #104358 ele não é gravado incrementalmente.
+
+- **Reforço (varredura 2026-12-04):**
+  - **O achado 4 apareceu aqui pela primeira vez, pequeno:** 2 sub-agents fork (2.1.332), com
+    `fork-context-ref` (`contextLength: 119`, nenhum `uuid` copiado), repetem **1** `requestId` do pai
+    cada, contado duas vezes na tabela da sessão e no dashboard. Entre transcripts principais: **0**
+    `requestId` em dois arquivos (21.041 requests em 40 dias), e o dashboard de 7 dias dá o mesmo total
+    com dedupe por arquivo ou entre arquivos (razão 1,000).
+  - **A cópia entre arquivos chegou ao caminho comum na 2.1.337:** [#114125](https://github.com/anthropics/claude-code/issues/114125) — retomar e mandar para o
+    background grava um `.jsonl` novo com a conversa inteira (mesmos `uuid`, `sessionId` reescrito) e um
+    `derived-from` com `"via": "fork"`; numa hora, 4 transcripts para uma conversa. O dashboard somaria os
+    quatro, e o seletor mostraria quatro sessões com o mesmo começo. **Correção** (a mesma de 10-19):
+    dedupe por `requestId` no escopo da sessão e do projeto; no seletor, ligar os arquivos pelo
+    `derived-from`. Medir de novo quando a 2.1.337 chegar aqui.
+  - **Requests fora do transcript:** [#112874](https://github.com/anthropics/claude-code/issues/112874) (leituras do advisor sem cache em cada sub-agent e fora do
+    usage de topo: 26% de uma semana) e [#106863](https://github.com/anthropics/claude-code/issues/106863) (o resumo de progresso de sub-agent em background sem
+    cache). O #105981 (`agent_summary` reenviando transcripts) foi corrigido na 2.1.318.
+  - **Validação:** [#106025](https://github.com/anthropics/claude-code/issues/106025) virou o fórum de quem audita transcript (Steery, tonydzi, BlackBadHope). Um
+    comentário mostra que o número por agente do workflow é o contexto do último request, não o consumo;
+    outro mede *cache hit efetivo* de 10,9% contra 97,4% aparente. O #104042 (Stats 2×) foi fechado
+    como duplicata em 11-20.
 
 ### R6. Sub-agents em background: estado e notificação ✅ CORRIGIDO (achados 1 e 2 · 2026-10-05 · publicado na 0.20.0) · ✅ achado 3 corrigido (2026-11-02 · publicado na 0.20.4)
 - **✅ Achado 3 — agente "esperando" aparecia concluído (corrigido em 2026-11-02, publicado na 0.20.4).** Um sub-agent que
@@ -1846,6 +2042,14 @@ na 2.1.314): segue como relato de terceiro, sem ação.
   já lemos. [#102960](https://github.com/anthropics/claude-code/issues/102960): depois de um `/clear` a notificação nunca chega, o mesmo cuidado já
   anotado (#94872). [#102966](https://github.com/anthropics/claude-code/issues/102966): o painel oficial desenha duas vezes a resposta que repassa uma
   notificação. As superfícies oficiais seguem errando o estado (tabela no topo).
+- **Reforço (varredura 2026-12-04):** a #105928 (origem do achado 3) ganhou casos na 2.1.319 e na
+  2.1.323 (116 avisos *"waiting on its own background work"* em 16,5 h para um único agente) e foi
+  marcada como inativa pelo bot em 12-04; a correção da 0.20.4 cobre. Novos: [#111840](https://github.com/anthropics/claude-code/issues/111840) (o agente fica
+  "waiting on N shells" para sempre quando um shell não termina; aqui decide o nosso limite de silêncio),
+  [#111391](https://github.com/anthropics/claude-code/issues/111391) (o `--resume` descarta notificações de conclusão enfileiradas), [#110924](https://github.com/anthropics/claude-code/issues/110924) (notificações de antes
+  de um `/clear` vazam para a conversa nova), [#108877](https://github.com/anthropics/claude-code/issues/108877) e [#112767](https://github.com/anthropics/claude-code/issues/112767) (agente concluído segue "running" nas
+  superfícies oficiais) e [#112440](https://github.com/anthropics/claude-code/issues/112440) (o agent panel pendura no topo um sub-agent cujo pai terminou). Sinal
+  novo de espera por permissão: ver item 22.
 
 ### R7. Records `api-request*` (2.1.300) copiam mensagens para o transcript ✅ CORRIGIDO (2026-10-19 · publicado na 0.20.0)
 - **✅ Corrigido (2026-10-19):** os leitores do `todosParser` que reagiam às cópias
@@ -2201,9 +2405,57 @@ mtime do arquivo desfez isso. Nenhum tipo de record novo nesta passada.
   do `NOISE`), safeguards e classificador, Cloud sessions, Remote Control e apps móveis, Claude Tag,
   bugs de agent teams (permissão em teammate, mensageria), workflows, ditado por voz.
 
-Próxima varredura: `python docs/sweep_issues.py 2026-11-01` (duas janelas se passar de duas
-semanas) **e** ler o CHANGELOG inteiro desde a 2.1.316 **e** abrir no disco todo tipo de record
-novo **e** medir o que muda de significado, não só de formato.
+### Varredura 2026-12-04 (incremental, `created:>2026-11-01`, em quatro janelas)
+
+Nona passada, em **quatro janelas** (`>2026-11-01`, `>2026-11-09`, `>2026-11-17` e `>2026-11-25`; 33
+dias): **1.008** candidatos únicos fora do ROADMAP na união, **441** no núcleo de escopo, todos os
+títulos do núcleo lidos e os corpos abertos onde o título não bastava. Junto: o CHANGELOG da 2.1.317 à
+2.1.337 lido inteiro (em quatro partes), o estado das 7 issues que comentamos e das 66 registradas na
+passada anterior, e as medições no disco: tipos de record novos por versão, compactações
+(`compactMetadata`, ociosas × por limite, contra o que o painel mostrava no momento), `derived-from` e
+`requestId` entre arquivos, dashboard com dedupe por arquivo × entre arquivos, `Task*`/`TodoWrite` e
+modelos em sub-agents, `fork-context-ref`, layout das pastas de sessão, `agent_ask_notice`, o registro
+`~/.claude/sessions` e os arquivos da ponte. Disco: 173 transcripts principais e 1.453 de sub-agent em
+40 dias, versão mais nova 2.1.335. Mais um teste curto de Code Mode com `claude -p` (Haiku, pasta
+temporária). Scripts no scratchpad da sessão, não versionados.
+
+**Nota de método:** o achado principal veio de novo do **CHANGELOG + disco**. A linha da 2.1.334 sobre o
+auto-compact parecia assunto só do lado deles; foi a medição do `compactMetadata` contra o que o painel
+mostrava no momento que achou o medidor verde a 37% na hora da compactação. Separar as compactações
+ociosas (`precomputed: true`) foi decisivo: sem isso, as 119 ociosas da 2.1.317 à 2.1.333 escondem o
+padrão. O achado de Workflow veio de listar as subpastas das sessões, não de issue (#112852 só descreve
+o lado oficial). E o teste de Code Mode com `claude -p` não entrou no modo: não serve para concluir
+"imune".
+
+**Resultados:**
+- **📐 Item 2:** o medidor não avisa antes da compactação (36–37% no disparo, 2.1.335). Decidido no mesmo
+  dia: o percentual segue sempre a base do indicador oficial (o ponto de compactação). Junto: modelo
+  desconhecido = 1M.
+- **🐛 Lacunas nossas:** agentes de Workflow fora da árvore, da tabela e do dashboard (item 13);
+  `CLAUDE_CONFIG_DIR` ignorado no VS Code (R3); raiz de compartilhamento UNC (item 5, provável).
+- **Sinais novos a aproveitar:** `agent_ask_notice` (sub-agent esperando permissão, item 22),
+  `session.state` no mod (item 25) e `status` no registro de sessões (item 5).
+- **A verificar:** Code Mode e a lista (R2); retomar com cópia para arquivo novo na 2.1.337 (R5 e R3).
+- **Validação nova** (tabela no topo): #109446 (41 reações; contexto, custo, modelo e esforço por
+  agente), #113097 (painel de passos na extensão VS Code), 23º a 30º casos do item 20, a lista de sessões
+  oficial que não atualiza. **Concorrentes:** o Paneherd (extensão VS Code com estado por sessão via
+  hooks, num comentário em #78595) e o WorkLedger (tasks via MCP, em #80015); #106025 reúne quem audita
+  transcript.
+- **Mudanças de estado:** das comentadas, #78595 virou `DUPLICATE` da #57230 (12-04), que já está na
+  tabela. Das registradas em 11-02: #104885 e #106178 fechadas pelo bot por inatividade (não é decisão de
+  produto); #104042, #104475, #106432, #106717, #105500 e #106728 `DUPLICATE`; #105375, #103567, #105981
+  e #105934 `COMPLETED`; #103771 corrigida na 2.1.333.
+- **Reforços:** itens 2, 5, 6a, 13, 16, 20 (23º a 30º casos), 22 e 25, e os riscos R2, R3, R4, R5 e R6.
+- **Temas varridos sem nada aplicável:** sidebar, grupos, seções e pins do desktop (dezenas, outro
+  produto), Remote Control e apps móveis, Claude in Chrome, Cowork e Projects, safeguards
+  (`reasoning_extraction`), consumo de cota (#108272, #111593 e o cluster), agent teams (tmux,
+  mensageria), ditado por voz, o plugin JetBrains oficial (#111147, #106898, #107723) e mods desenhando
+  no desktop (#112060, #113541, #113661).
+
+Próxima varredura: `python docs/sweep_issues.py 2026-12-03` (duas janelas se passar de duas
+semanas) **e** ler o CHANGELOG inteiro desde a 2.1.338 **e** abrir no disco todo tipo de record
+novo **e** medir o que muda de significado, não só de formato. Repetir a medição de compactação por
+versão e a de `requestId` entre arquivos assim que a 2.1.337 aparecer no disco.
 
 Anotar novos achados abaixo:
 

@@ -31,6 +31,12 @@ Limites de método (aprendidos na varredura 2026-09-05):
   - resultado limpo só vale com controle: "0 agentes presos" (2026-11-02) só contou depois de o
     mesmo teste, sem as notificações, acusar 1.240. E contar record por mtime, não por versão:
     record sem `version` no início do arquivo cai no balde errado.
+  - mudança "só do lado deles" pode mudar o nosso número: a varredura 2026-12-04 só achou o medidor
+    verde a 37% na hora da compactação (auto-compact perto de 400K, 2.1.334) cruzando o
+    `compactMetadata` com o que o painel mostrava. Separar antes as compactações ociosas
+    (`precomputed: true`), que escondem o padrão. E listar as subpastas das sessões: o layout dos
+    agentes de Workflow (`subagents/workflows/wf_*/`) não estava em issue nenhuma nossa.
+  - com ~5 semanas de intervalo, quatro janelas (varredura 2026-12-04: 1.008 candidatos na união).
 
 Nota de método: desde o lançamento do Fable 5 (jul/2026) o repositório é dominado por um
 cluster de billing ("usage credits required") com as maiores contagens de reação do período e
@@ -162,6 +168,21 @@ KNOWN = {
     104358, 105981, 106219,                     # R5 (requests fora do transcript)
     105928, 104968, 104789, 106396,             # R6 (achado 3 e notificações)
     103849, 103357, 105207, 106295, 104665,     # R6 (superfícies oficiais erram o estado)
+    # varredura 2026-12-04 (quatro janelas: >11-01, >11-09, >11-17, >11-25)
+    109446, 113097, 112852, 110310,             # validação: per-agent no TUI, painel de passos, Workflow
+    113740, 110679, 113140,                     # validação: lista de sessões oficial não atualiza
+    112270, 110495, 110988, 109843, 108366, 109497, 111446, 108748,  # item 20 (23º a 30º casos)
+    107010, 109809, 111205, 106750, 112257,     # itens 13 e 22 (última atividade, permissões)
+    112866, 112724, 112188, 112794, 112862,     # lista: datas, descrição, "Task #N"
+    113638, 114063, 109439, 112855, 110675, 108640,  # item 2 (auto-compact ~400K, janela)
+    108319, 112032, 107829, 113236,             # validação: linha malformada, uso por sessão
+    113274, 113641, 111026, 109303, 110962,     # item 25 (API de mods)
+    113552, 112092, 108274,                     # R2 (Code Mode, Task* em sub-agent)
+    114125, 113567, 113215, 109897, 113102, 111673, 111939, 106974,  # R3 (a fonte some, copia, vaza)
+    112690, 112381,                             # R3/item 5 (UNC, CLAUDE_CONFIG_DIR)
+    111197, 112011, 111709,                     # R4 (transcripts de GB)
+    112874, 106863,                             # R5 (requests fora do transcript)
+    111840, 111391, 110924, 108877, 112767, 112440,  # R6
 }
 
 # (rótulo, query) — todas com repo: e is:issue implícitos
