@@ -7,9 +7,12 @@ import { encodeCwdToProjectDir } from './projectDir';
 // cannot traverse outside the Claude projects directory.
 export const SAFE_SESSION_ID = /^[A-Za-z0-9_-]+$/;
 
-export function cwdCandidates(cwd: string): string[] {
-  const candidates = process.platform === 'win32'
-    ? [cwd, cwd.toLowerCase(), cwd.charAt(0).toUpperCase() + cwd.slice(1).toLowerCase()]
+export function cwdCandidates(cwd: string, platform: NodeJS.Platform = process.platform): string[] {
+  // Claude Code stores a share root (`\\server\share`) under the path with a
+  // trailing backslash; path.win32.resolve adds it, and the Set below drops it
+  // when the input already has it.
+  const candidates = platform === 'win32'
+    ? [cwd, cwd.toLowerCase(), cwd.charAt(0).toUpperCase() + cwd.slice(1).toLowerCase(), path.win32.resolve(cwd)]
     : [cwd];
   return [...new Set(candidates)];
 }

@@ -458,6 +458,94 @@ describe('readFileUsage — lastModel', () => {
   });
 });
 
+describe('readFileUsage — limitCompaction', () => {
+  let dir: string;
+  beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'limitcomp-')); });
+  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+  const boundary = (meta: object, extra: object = {}) =>
+    ({ type: 'system', subtype: 'compact_boundary', timestamp: '2026-12-05T01:00:00Z', version: '2.1.335', compactMetadata: meta, ...extra });
+  const usageEntry = (model: string, extra: object = {}) =>
+    ({ type: 'assistant', ...extra, message: { model, role: 'assistant', usage: { input_tokens: 10, output_tokens: 1 } } });
+  function write(lines: object[]): string {
+    const p = path.join(dir, 't.jsonl');
+    fs.writeFileSync(p, lines.map(l => JSON.stringify(l)).join('\n'));
+    return p;
+  }
+
+  it('devolve a compactação por limite com o modelo lido até ali', () => {
+    const p = write([usageEntry('claude-opus-5-5'), boundary({ trigger: 'auto', preTokens: 368203 })]);
+    expect(readFileUsage(p, true).limitCompaction).toEqual(
+      { model: 'claude-opus-5-5', preTokens: 368203, at: '2026-12-05T01:00:00Z', version: '2.1.335' });
+  });
+
+  it('ignora precomputed, trigger manual e preTokens ausente', () => {
+    const base = usageEntry('claude-opus-5-5');
+    expect(readFileUsage(write([base, boundary({ trigger: 'auto', preTokens: 100, precomputed: true })]), true).limitCompaction).toBeUndefined();
+    expect(readFileUsage(write([base, boundary({ trigger: 'auto', preTokens: 0 })]), true).limitCompaction).toBeUndefined();
+    expect(readFileUsage(write([base, boundary({ trigger: 'auto', preTokens: -5 })]), true).limitCompaction).toBeUndefined();
+    expect(readFileUsage(write([base, boundary({ trigger: 'manual', preTokens: 100 })]), true).limitCompaction).toBeUndefined();
+    expect(readFileUsage(write([base, boundary({ trigger: 'auto' })]), true).limitCompaction).toBeUndefined();
+  });
+
+  it('vale a última de duas compactações por limite', () => {
+    const p = write([
+      usageEntry('claude-opus-5-5'),
+      boundary({ trigger: 'auto', preTokens: 300000 }),
+      usageEntry('claude-sonnet-5-5'),
+      boundary({ trigger: 'auto', preTokens: 250000 }, { timestamp: '2026-12-05T02:00:00Z' }),
+    ]);
+    expect(readFileUsage(p, true).limitCompaction).toEqual(
+      { model: 'claude-sonnet-5-5', preTokens: 250000, at: '2026-12-05T02:00:00Z', version: '2.1.335' });
+  });
+
+  it('sem modelo conhecido ainda: undefined', () => {
+    const p = write([boundary({ trigger: 'auto', preTokens: 300000 })]);
+    expect(readFileUsage(p, true).limitCompaction).toBeUndefined();
+  });
+
+  it('record sem version herda a do usage anterior; sem timestamp, at vazio', () => {
+    const rec: Record<string, unknown> = boundary({ trigger: 'auto', preTokens: 300000 });
+    delete rec['version'];
+    delete rec['timestamp'];
+    const p = write([usageEntry('claude-opus-5-5', { version: '2.1.300' }), rec]);
+    expect(readFileUsage(p, true).limitCompaction).toEqual(
+      { model: 'claude-opus-5-5', preTokens: 300000, at: '', version: '2.1.300' });
+  });
+
+  it('context e models não mudam com o record de compactação', () => {
+    const lines = [usageEntry('claude-opus-5-5')];
+    const sem = readFileUsage(write(lines), true);
+    const com = readFileUsage(write([...lines, boundary({ trigger: 'auto', preTokens: 300000 })]), true);
+    expect(com.context).toEqual(sem.context);
+    expect(com.models).toEqual(sem.models);
+    expect(com.lastModel).toEqual(sem.lastModel);
+  });
+
+  it('respeita o filtro de sidechain', () => {
+    const p = write([usageEntry('claude-opus-5-5'), boundary({ trigger: 'auto', preTokens: 300000 }, { isSidechain: true })]);
+    expect(readFileUsage(p, true).limitCompaction).toBeUndefined();
+    expect(readFileUsage(p, false).limitCompaction).toBeDefined();
+  });
+
+  it('usageWithCompaction devolve a do principal e ignora a de sub-agent', () => {
+    const CWD = '/home/user/proj';
+    const SID = 's1';
+    const projDir = path.join(dir, 'projects', encodeCwdToProjectDir(CWD));
+    fs.mkdirSync(path.join(projDir, SID, 'subagents'), { recursive: true });
+    fs.writeFileSync(path.join(projDir, `${SID}.jsonl`),
+      [usageEntry('claude-opus-5-5'), boundary({ trigger: 'auto', preTokens: 300000 })].map(l => JSON.stringify(l)).join('\n'));
+    fs.writeFileSync(path.join(projDir, SID, 'subagents', 'agent-a1.jsonl'),
+      [usageEntry('claude-sonnet-5-5'), boundary({ trigger: 'auto', preTokens: 111111 })].map(l => JSON.stringify(l)).join('\n'));
+    const r = new UsageParser(dir).usageWithCompaction(SID, CWD, [
+      { agentId: SID, name: 'Main agent', isMain: true },
+      { agentId: 'a1', name: 'Sub', isMain: false },
+    ]);
+    expect(r.mainCompaction?.preTokens).toBe(300000);
+    expect(r.usage.byAgent).toHaveLength(2);
+  });
+});
+
 describe('usageForSession — currentModel', () => {
   let claudeDir: string;
   const CWD = '/home/user/proj';

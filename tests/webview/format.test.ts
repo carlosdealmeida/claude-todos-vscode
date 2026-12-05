@@ -1,7 +1,33 @@
 import { describe, it, expect } from 'vitest';
-import { formatCompact, shortModel, modelBadge, contextLevel, cacheLevel, formatDuration, summarizeTiming, completedTaskDurations, agentTotalTokens, agentTypeTone, listStaleness, pendingSummary, limitLabelKey, formatResetTime, bridgeTextKey, statusGlyph, ringDash, agentIcon, usageHeadline, todoSegments, activeBadgeKey } from '../../src/webview/format';
-import type { Todo, TodoStatus, AgentUsage, PendingQuestion } from '../../src/types';
+import { formatCompact, shortModel, modelBadge, contextLevel, cacheLevel, formatDuration, summarizeTiming, completedTaskDurations, agentTotalTokens, agentTypeTone, listStaleness, pendingSummary, limitLabelKey, formatResetTime, bridgeTextKey, statusGlyph, ringDash, agentIcon, usageHeadline, todoSegments, activeBadgeKey, contextCountLabel, contextTitle } from '../../src/webview/format';
+import type { Todo, TodoStatus, AgentUsage, PendingQuestion, ContextUsage } from '../../src/types';
 import { createT } from '../../src/i18n/t';
+
+describe('contextCountLabel / contextTitle', () => {
+  const base: ContextUsage = { tokens: 300000, limit: 368203, window: 1000000, basis: 'session' };
+  const params = { point: '368,2k', window: '1M' };
+
+  it('marca com ~ o ponto vindo de compactação (session e remembered)', () => {
+    expect(contextCountLabel(base)).toBe('300k/~368,2k');
+    expect(contextCountLabel({ ...base, basis: 'remembered' })).toBe('300k/~368,2k');
+  });
+  it('config e sem base mostram o limite sem ~', () => {
+    expect(contextCountLabel({ ...base, limit: 400000, basis: 'config' })).toBe('300k/400k');
+    expect(contextCountLabel({ tokens: 300000, limit: 1000000 })).toBe('300k/1M');
+  });
+  it('o tooltip nomeia a origem do ponto e a janela', () => {
+    expect(contextTitle(base)).toEqual({ key: 'usage.ctxPointSession', params });
+    expect(contextTitle({ ...base, basis: 'remembered' })).toEqual({ key: 'usage.ctxPointRemembered', params });
+    expect(contextTitle({ ...base, limit: 400000, basis: 'config' })).toEqual({
+      key: 'usage.ctxPointConfig',
+      params: { point: '400k', window: '1M' },
+    });
+  });
+  it('sem base: título da janela exata só com source mod', () => {
+    expect(contextTitle({ tokens: 1, limit: 1000000, source: 'mod' })).toEqual({ key: 'usage.ctxExactTitle' });
+    expect(contextTitle({ tokens: 1, limit: 1000000 })).toBeUndefined();
+  });
+});
 
 describe('activeBadgeKey', () => {
   it.each([

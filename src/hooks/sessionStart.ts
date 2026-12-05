@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { readStream } from '../services/readStream';
+import { resolveClaudeDir } from '../services/claudeDir';
 import { atomicWriteFileSync } from '../services/atomicWrite';
 
 interface ClaudeHookInput {
@@ -23,7 +24,7 @@ async function main(): Promise<void> {
     }
     const input: ClaudeHookInput = JSON.parse(raw);
 
-    const bridgeDir = path.join(os.homedir(), '.claude', '.vscode-todos-bridge');
+    const bridgeDir = path.join(resolveClaudeDir({ env: process.env, home: os.homedir() }), '.vscode-todos-bridge');
     const bridgePath = path.join(bridgeDir, 'sessions.json');
     fs.mkdirSync(bridgeDir, { recursive: true });
 
@@ -53,7 +54,7 @@ async function main(): Promise<void> {
     atomicWriteFileSync(bridgePath, JSON.stringify(records, null, 2));
   } catch (err) {
     try {
-      const errDir = path.join(os.homedir(), '.claude', '.vscode-todos-bridge');
+      const errDir = path.join(resolveClaudeDir({ env: process.env, home: os.homedir() }), '.vscode-todos-bridge');
       fs.mkdirSync(errDir, { recursive: true });
       fs.appendFileSync(
         path.join(errDir, 'errors.log'),

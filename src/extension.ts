@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import { resolveClaudeDir as resolveClaudeDirFrom } from './services/claudeDir';
 import { HookInstaller, DEFAULT_HOOK_EVENTS } from './services/hookInstaller';
 import { TodosViewProvider } from './providers/todosViewProvider';
 import { TodosPanelProvider } from './providers/todosPanelProvider';
@@ -367,9 +368,12 @@ async function pickTheme(push: (theme: UiThemeId) => void): Promise<void> {
 export function deactivate(): void {}
 
 function resolveClaudeDir(): string {
-  const override = vscode.workspace.getConfiguration('claudeTodos').get<string>('claudeDir');
-  if (override && override.trim()) return override;
-  return path.join(os.homedir(), '.claude');
+  return resolveClaudeDirFrom({
+    override: vscode.workspace.getConfiguration('claudeTodos').get<string>('claudeDir'),
+    claudeCodeEnv: vscode.workspace.getConfiguration('claudeCode').get('environmentVariables'),
+    env: process.env,
+    home: os.homedir(),
+  });
 }
 
 // Copies the bundled hook script to a stable location under ~/.claude so that

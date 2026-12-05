@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { SessionUsage, ModelUsage, BridgeStatus } from '../../types';
-  import { formatCompact, shortModel, contextLevel, cacheLevel, limitLabelKey, formatResetTime, bridgeTextKey } from '../format';
+  import { formatCompact, shortModel, contextLevel, cacheLevel, limitLabelKey, formatResetTime, bridgeTextKey, contextCountLabel, contextTitle } from '../format';
   import { todosStore } from '../stores.svelte';
   import Meter from './Meter.svelte';
 
@@ -12,6 +12,8 @@
   let ctx = $derived(usage.context);
   let ctxPct = $derived(ctx ? Math.min(ctx.tokens / ctx.limit, 1) : 0);
   let ctxLevel = $derived(ctx ? contextLevel(ctx.tokens / ctx.limit) : 'ok');
+
+  let ctxTitle = $derived(ctx ? contextTitle(ctx) : undefined);
 
   let cache = $derived(usage.cache);
   let cacheTotal = $derived(cache ? cache.input + cache.read + cache.creation : 0);
@@ -45,7 +47,7 @@
     {#if ctx}
       <div class="ctx-bar-row">
         <Meter percent={ctxPct * 100} level={ctxLevel} />
-        <span class="ctx-count" title={ctx.source === 'mod' ? todosStore.t('usage.ctxExactTitle') : undefined}>{formatCompact(ctx.tokens)}/{formatCompact(ctx.limit)}</span>
+        <span class="ctx-count" title={ctxTitle ? todosStore.t(ctxTitle.key, ctxTitle.params) : undefined}>{contextCountLabel(ctx)}</span>
       </div>
     {/if}
 

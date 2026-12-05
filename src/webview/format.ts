@@ -1,4 +1,4 @@
-import type { Todo, TodoStatus, AgentUsage, PendingQuestion, BridgeStatus, SessionUsage } from '../types';
+import type { Todo, TodoStatus, AgentUsage, PendingQuestion, BridgeStatus, SessionUsage, ContextUsage } from '../types';
 import type { MessageKey } from '../i18n/messages';
 import type { Locale } from '../i18n/locale';
 
@@ -19,6 +19,26 @@ export function formatCompact(n: number): string {
     }
   }
   return String(Math.round(n));
+}
+
+// Contagem do medidor de contexto: "300k/~368,2k". O "~" marca o ponto que veio
+// de uma compactação observada (session/remembered); o da configuração é exato.
+export function contextCountLabel(ctx: ContextUsage): string {
+  const approx = ctx.basis === 'session' || ctx.basis === 'remembered' ? '~' : '';
+  return `${formatCompact(ctx.tokens)}/${approx}${formatCompact(ctx.limit)}`;
+}
+
+// Tooltip do medidor: de onde veio o ponto de compactação (e a janela do modelo),
+// ou o aviso de janela exata do mod quando não há base.
+export function contextTitle(ctx: ContextUsage): { key: MessageKey; params?: Record<string, string> } | undefined {
+  if (ctx.basis) {
+    const key: MessageKey =
+      ctx.basis === 'config' ? 'usage.ctxPointConfig'
+      : ctx.basis === 'session' ? 'usage.ctxPointSession'
+      : 'usage.ctxPointRemembered';
+    return { key, params: { point: formatCompact(ctx.limit), window: formatCompact(ctx.window ?? ctx.limit) } };
+  }
+  return ctx.source === 'mod' ? { key: 'usage.ctxExactTitle' } : undefined;
 }
 
 // Duração compacta a partir de milissegundos: 45000 -> "45s", 134000 -> "2m 14s",

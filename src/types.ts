@@ -53,10 +53,24 @@ export interface AgentUsage {
   currentVersion?: string; // versão do Claude Code que gravou essa mesma entrada (record.version)
 }
 
+/** De onde veio o número que o medidor de contexto usa como divisor. */
+export type ContextBasis = 'config' | 'session' | 'remembered';
+
 export interface ContextUsage {
   tokens: number;  // input + cache da última mensagem do transcript principal
-  limit: number;   // 200_000 | 1_000_000 (estimado) ou a janela exata da ponte
-  source?: 'mod';  // presente quando `limit` veio da ponte de dados (item 25)
+  limit: number;   // divisor do medidor: a base (ponto de compactação) ou, sem base, 200_000 | 1_000_000 (estimado) ou a janela exata da ponte
+  window?: number; // janela cheia do modelo; só aparece junto com `basis`
+  basis?: ContextBasis; // de onde veio `limit` quando é um ponto de compactação
+  source?: 'mod';  // presente quando a janela veio da ponte de dados (item 25)
+}
+
+// Última compactação automática por limite lida de um transcript (record
+// `compact_boundary`). `at` é o timestamp do record ('' se ausente).
+export interface LimitCompaction {
+  model: string;
+  preTokens: number;
+  at: string;
+  version?: string;
 }
 
 export interface CacheStats {

@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { BridgeFile } from '../services/bridgeFile';
 import { TodosParser } from '../services/todosParser';
@@ -16,6 +17,8 @@ import { ClaudeSettingsFile } from '../services/claudeSettings';
 import { TaskToolsFlagReader, TASK_TOOLS_ENV, combineFlagStates, type FlagState } from '../services/taskToolsGate';
 import { BridgeLiveReader } from '../services/bridgeLive';
 import { BridgeModInstaller } from '../services/bridgeModInstaller';
+import { CompactionConfigReader } from '../services/compactionConfig';
+import { CompactionPointsStore } from '../services/compactionPoints';
 import type { SessionSnapshot, SessionSummary, ProjectUsage, AwaitingInput } from '../types';
 
 const SEVEN_DAYS_MS = 7 * 24 * 3600 * 1000;
@@ -38,6 +41,7 @@ export class SessionCore {
   private readonly snapshotService: SnapshotService;
   private readonly settingsFile: ClaudeSettingsFile;
   private readonly taskToolsFlags: TaskToolsFlagReader;
+  private readonly compactionConfig: CompactionConfigReader;
   private readonly bridgeLive: BridgeLiveReader;
   private readonly bridgeMod: BridgeModInstaller;
   private readonly notifier = new SessionNotifier();
@@ -56,6 +60,14 @@ export class SessionCore {
     );
     this.settingsFile = new ClaudeSettingsFile(path.join(this.claudeDir, 'settings.json'));
     this.taskToolsFlags = new TaskToolsFlagReader(this.settingsFile.path);
+    // ~/.claude.json fica ao lado de ~/.claude; com outro claudeDir, dentro dele.
+    const claudeJsonPath = this.claudeDir === path.join(os.homedir(), '.claude')
+      ? path.join(os.homedir(), '.claude.json')
+      : path.join(this.claudeDir, '.claude.json');
+    this.compactionConfig = new CompactionConfigReader(this.settingsFile.path, claudeJsonPath);
+    const compactionPoints = new CompactionPointsStore(
+      path.join(this.claudeDir, '.vscode-todos-bridge', 'compaction-points.json'),
+    );
     this.bridgeLive = new BridgeLiveReader(this.claudeDir, this.now);
     this.bridgeMod = new BridgeModInstaller(this.claudeDir, this.settingsFile, { now: this.now });
     const resolver = new SessionResolver(this.bridge, this.workspaceCwds);
@@ -70,6 +82,7 @@ export class SessionCore {
         latestRateLimits: () => this.bridgeLive.latestRateLimits(),
         status: () => this.bridgeMod.status(),
       },
+      { config: this.compactionConfig, points: compactionPoints },
     );
     this.watcher = new TodosWatcher(this.claudeDir);
     // Registrado aqui, antes de qualquer host (core.onChange em extension.ts e
@@ -120,6 +133,7 @@ export class SessionCore {
   enableTaskTools(): { changed: boolean; path: string } {
     const changed = this.settingsFile.setEnv(TASK_TOOLS_ENV, '1');
     this.taskToolsFlags.invalidate();
+    this.compactionConfig.invalidate();
     return { changed, path: this.settingsFile.path };
   }
 

@@ -2,8 +2,24 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { transcriptPath, subAgentsDir } from '../../src/services/transcriptPaths';
+import { transcriptPath, subAgentsDir, cwdCandidates } from '../../src/services/transcriptPaths';
 import { encodeCwdToProjectDir } from '../../src/services/projectDir';
+
+describe('cwdCandidates', () => {
+  it('adds the trailing-backslash form for a UNC share root', () => {
+    const c = cwdCandidates('\\\\server\\share', 'win32');
+    expect(c).toContain('\\\\server\\share\\');
+    expect(c.map(encodeCwdToProjectDir)).toContain('--server-share-');
+  });
+  it('does not add a candidate for an ordinary path', () =>
+    expect(cwdCandidates('C:\\proj', 'win32')).toEqual(['C:\\proj', 'c:\\proj']));
+  it('has no duplicates when the root already ends with a backslash', () => {
+    const c = cwdCandidates('\\\\server\\share\\', 'win32');
+    expect(new Set(c).size).toBe(c.length);
+  });
+  it('returns only the cwd off Windows', () =>
+    expect(cwdCandidates('/home/u/proj', 'linux')).toEqual(['/home/u/proj']));
+});
 
 describe('transcriptPaths', () => {
   let claudeDir: string;

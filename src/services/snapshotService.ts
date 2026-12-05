@@ -10,6 +10,9 @@ import { evaluateTaskTools, type FlagState } from './taskToolsGate';
 import type { BridgeFile } from '../bridgeMod/state';
 import type { BridgeModStatus } from './bridgeModInstaller';
 import { lifecycleFromBridge } from './bridgeLive';
+import type { CompactionPointsStore } from './compactionPoints';
+import { resolveContextBasis, usableSessionCompaction } from './contextBasis';
+import type { ContextBasis, LimitCompaction } from '../types';
 
 // Ponte de dados (item 25): sessão viva há mais que isto, iniciada depois da
 // ativação e sem arquivo = o mod não respondeu.
@@ -21,6 +24,16 @@ export interface SnapshotBridge {
   forSession(sessionId: string): BridgeFile | undefined;
   latestRateLimits(): RateLimitsReading | undefined;
   status(): BridgeModStatus;
+}
+
+// Ponto de compactação (medidor de contexto): configuração do usuário e memória
+// por modelo. Opcional: sem ele, o medidor segue contra a janela como antes.
+export interface SnapshotCompaction {
+  config: {
+    read(cwd: string | null, model: string, window: number, version?: string): number | undefined;
+    autoCompactOff(cwd: string | null): boolean;
+  };
+  points: Pick<CompactionPointsStore, 'get' | 'record' | 'drop'>;
 }
 
 export class SnapshotService {
@@ -41,6 +54,7 @@ export class SnapshotService {
     // Ponte de dados (item 25): janela exata, limites, ciclo de vida e o estado
     // do rodapé. Opcional pelo mesmo motivo do taskToolsFlags.
     private readonly bridge?: SnapshotBridge,
+    private readonly compaction?: SnapshotCompaction,
   ) {}
 
   setPinnedSession(sessionId: string | null): void {
@@ -114,11 +128,15 @@ export class SnapshotService {
     };
     // O principal sempre entra no uso. Sem lista ele não está em `agents`, e os tokens e o contexto dele sumiam.
     const usageAgents: AgentTodos[] = agents.some(a => a.isMain) ? agents : [synthesizedMain, ...agents];
-    const usage = this.withBridgeUsage(
-      this.usageParser.usageForSession(chosen.sessionId, chosen.cwd, usageAgents),
-      bridgeFile,
-      modStatus?.installed === true,
-    );
+    let rawUsage: SessionUsage;
+    let mainCompaction: LimitCompaction | undefined;
+    if (this.compaction) {
+      ({ usage: rawUsage, mainCompaction } = this.usageParser.usageWithCompaction(chosen.sessionId, chosen.cwd, usageAgents));
+    } else {
+      rawUsage = this.usageParser.usageForSession(chosen.sessionId, chosen.cwd, usageAgents);
+    }
+    const basis = this.contextBasis(rawUsage, chosen, bridgeFile, mainCompaction);
+    const usage = this.withBridgeUsage(rawUsage, bridgeFile, modStatus?.installed === true, basis);
     const bridgeState = this.bridgeStatus(modStatus, bridgeFile, liveSession);
     // R2: só enquanto nenhum agente da sessão chamou uma ferramenta de lista. Versão e modelo vêm da última entrada
     // com usage do main; a flag, das quatro fontes (memo por mtime no leitor).
@@ -161,12 +179,21 @@ export class SnapshotService {
   // Janela exata e limites de uso vindos da ponte (spec 2026-10-06, decisão 6).
   // A janela vale para qualquer sessão com arquivo; os limites são da conta e só
   // aparecem com o mod instalado, sem as janelas que já reiniciaram.
-  private withBridgeUsage(usage: SessionUsage, file: BridgeFile | undefined, installed: boolean): SessionUsage {
-    if (!this.bridge) return usage;
+  private withBridgeUsage(
+    usage: SessionUsage, file: BridgeFile | undefined, installed: boolean,
+    basis?: { limit: number; basis: ContextBasis; window: number },
+  ): SessionUsage {
     let out = usage;
+    // Com base, a janela (da ponte, quando houver) vai para `window` e `limit` fica a base.
+    if (basis && out.context) {
+      out = { ...out, context: { ...out.context, limit: basis.limit, window: basis.window, basis: basis.basis } };
+    }
+    if (!this.bridge) return out;
     const window = file?.usage?.context?.window;
     if (out.context && window !== undefined) {
-      out = { ...out, context: { ...out.context, limit: window, source: 'mod' } };
+      out = basis
+        ? { ...out, context: { ...out.context, source: 'mod' } }
+        : { ...out, context: { ...out.context, limit: window, source: 'mod' } };
     }
     const reading = installed ? this.bridge.latestRateLimits() : undefined;
     if (reading) {
@@ -178,6 +205,43 @@ export class SnapshotService {
       if (limits.length > 0) out = { ...out, rateLimits: { readAt: reading.readAt, limits } };
     }
     return out;
+  }
+
+  // Divisor do medidor de contexto: configuração > compactação da sessão > memória
+  // > janela cheia. Também mantém a memória por modelo (grava o que a sessão ensinou,
+  // esquece o que o contexto já ultrapassou). Sem base devolve undefined.
+  private contextBasis(
+    usage: SessionUsage, chosen: SessionSummary, file: BridgeFile | undefined, session: LimitCompaction | undefined,
+  ): { limit: number; basis: ContextBasis; window: number } | undefined {
+    const compaction = this.compaction;
+    const context = usage.context;
+    if (!compaction || !context) return undefined;
+    const cwd = chosen.cwd;
+    // Compactação automática desligada: não há ponto. O medidor fica contra a janela e a
+    // memória não aprende nem esquece nada com esta sessão.
+    if (compaction.config.autoCompactOff(cwd)) return undefined;
+    const main = usage.byAgent.find(a => a.isMain);
+    const model = main?.currentModel;
+    if (!model) return undefined;
+    const window = file?.usage?.context?.window ?? context.limit;
+    // Calculado antes: o predicado é falso também para compactação real porém vencida.
+    const sessionUsable = usableSessionCompaction(session, model, context.tokens);
+    const result = resolveContextBasis({
+      tokens: context.tokens,
+      model,
+      ...(main?.currentVersion !== undefined ? { version: main.currentVersion } : {}),
+      window,
+      configPoint: compaction.config.read(cwd, model, window, main?.currentVersion),
+      ...(session ? { session } : {}),
+      remembered: compaction.points.get(model),
+    });
+    if (sessionUsable && session) compaction.points.record(model, session);
+    // A hora do esquecimento é a última atividade da conversa, não o relógio: uma sessão
+    // antiga reaberta não apaga um ponto que outra sessão aprendeu depois dela.
+    if (result.staleModelPoint && Number.isFinite(chosen.updatedAt)) {
+      compaction.points.drop(model, new Date(chosen.updatedAt).toISOString());
+    }
+    return result.basis ? { limit: result.limit, basis: result.basis, window } : undefined;
   }
 
   // Estado do rodapé da ponte (spec 2026-10-06, decisão 8).
