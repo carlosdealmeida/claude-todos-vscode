@@ -663,3 +663,80 @@ describe('SnapshotService with the data bridge (item 25)', () => {
     });
   });
 });
+
+describe('SnapshotService com o ponto de compactação', () => {
+  const resolver = { resolveCandidates: () => [{ cwd: '/p', sessionId: 'a', terminalPid: null, startedAt: 1 }] };
+  const NOW = Date.parse('2026-12-05T12:00:00.000Z');
+  const MODEL = 'claude-opus-4-8';
+  const session = { model: MODEL, preTokens: 368_203, at: '2026-12-04T10:00:00.000Z', version: '2.1.335' };
+  const usageOf = (tokens: number, mainCompaction?: object) => ({
+    usageWithCompaction: () => ({
+      usage: {
+        byModel: [],
+        byAgent: [{ agentId: 'a', name: 'Main agent', isMain: true, models: [], currentModel: MODEL, currentVersion: '2.1.335' }],
+        context: { tokens, limit: 1_000_000 },
+      },
+      ...(mainCompaction ? { mainCompaction } : {}),
+    }),
+  });
+  const bridgeWith = (window?: number) => ({
+    forSession: () => (window === undefined ? undefined : {
+      schema: 1, sessionId: 'a', engineVersion: '2.1.289', writtenAt: NOW, agents: {},
+      usage: { at: NOW, context: { tokens: 300_000, window, percent: 30 }, rateLimits: [] },
+    }),
+    latestRateLimits: () => undefined,
+    status: () => ({ installed: true, installedAt: NOW - 3_600_000 }),
+  });
+  const fakes = (over: { config?: number; remembered?: object } = {}) => ({
+    config: { read: vi.fn(() => over.config) },
+    points: {
+      get: vi.fn(() => over.remembered as any),
+      record: vi.fn(() => true),
+      drop: vi.fn(() => true),
+    },
+  });
+  const make = (usage: object, compaction: ReturnType<typeof fakes>, bridge?: object) =>
+    new SnapshotService(resolver as any, makeParser({ mtimes: { a: 10 } }) as any, usage as any,
+      () => new Map(), undefined, () => NOW, undefined, bridge as any, compaction as any);
+
+  it('usa a compactação da sessão como base e grava na memória', () => {
+    const f = fakes();
+    expect(make(usageOf(300_000, session), f).build()?.usage?.context)
+      .toEqual({ tokens: 300_000, limit: 368_203, window: 1_000_000, basis: 'session' });
+    expect(f.points.record).toHaveBeenCalledTimes(1);
+    expect(f.points.record).toHaveBeenCalledWith(MODEL, session);
+  });
+
+  it('com a ponte, a janela exata vai para window e limit continua a base', () => {
+    const f = fakes();
+    expect(make(usageOf(300_000, session), f, bridgeWith(1_000_000)).build()?.usage?.context)
+      .toEqual({ tokens: 300_000, limit: 368_203, window: 1_000_000, basis: 'session', source: 'mod' });
+  });
+
+  it('sem compactação na sessão, usa o ponto lembrado', () => {
+    const f = fakes({ remembered: { preTokens: 391_613, version: '2.1.335', at: 'x' } });
+    expect(make(usageOf(300_000), f).build()?.usage?.context)
+      .toEqual({ tokens: 300_000, limit: 391_613, window: 1_000_000, basis: 'remembered' });
+    expect(f.points.record).not.toHaveBeenCalled();
+  });
+
+  it('esquece o ponto lembrado quando o contexto passa de 110% dele', () => {
+    const f = fakes({ remembered: { preTokens: 391_613, version: '2.1.335', at: 'x' } });
+    expect(make(usageOf(500_000), f).build()?.usage?.context)
+      .toEqual({ tokens: 500_000, limit: 1_000_000 });
+    expect(f.points.drop).toHaveBeenCalledWith(MODEL, new Date(NOW).toISOString());
+  });
+
+  it('a configuração vence, mas a memória aprende a compactação válida da sessão', () => {
+    const f = fakes({ config: 400_000 });
+    expect(make(usageOf(300_000, session), f).build()?.usage?.context)
+      .toEqual({ tokens: 300_000, limit: 400_000, window: 1_000_000, basis: 'config' });
+    expect(f.points.record).toHaveBeenCalledWith(MODEL, session);
+  });
+
+  it('sem o parâmetro compaction, usa usageForSession e nada muda', () => {
+    const usage = { usageForSession: () => ({ byModel: [], byAgent: [], context: { tokens: 1, limit: 200_000 } }) };
+    const svc = new SnapshotService(resolver as any, makeParser({ mtimes: { a: 10 } }) as any, usage as any);
+    expect(svc.build()?.usage?.context).toEqual({ tokens: 1, limit: 200_000 });
+  });
+});
