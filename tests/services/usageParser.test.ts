@@ -481,7 +481,9 @@ describe('readFileUsage — limitCompaction', () => {
 
   it('ignora precomputed, trigger manual e preTokens ausente', () => {
     const base = usageEntry('claude-opus-5-5');
-    expect(readFileUsage(write([base, boundary({ trigger: 'auto', preTokens: 100 }, { precomputed: true })]), true).limitCompaction).toBeUndefined();
+    expect(readFileUsage(write([base, boundary({ trigger: 'auto', preTokens: 100, precomputed: true })]), true).limitCompaction).toBeUndefined();
+    expect(readFileUsage(write([base, boundary({ trigger: 'auto', preTokens: 0 })]), true).limitCompaction).toBeUndefined();
+    expect(readFileUsage(write([base, boundary({ trigger: 'auto', preTokens: -5 })]), true).limitCompaction).toBeUndefined();
     expect(readFileUsage(write([base, boundary({ trigger: 'manual', preTokens: 100 })]), true).limitCompaction).toBeUndefined();
     expect(readFileUsage(write([base, boundary({ trigger: 'auto' })]), true).limitCompaction).toBeUndefined();
   });

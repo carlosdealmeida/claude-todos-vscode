@@ -49,8 +49,7 @@ interface TranscriptEntry {
   version?: unknown;
   subtype?: unknown;
   timestamp?: unknown;
-  precomputed?: unknown;
-  compactMetadata?: { trigger?: unknown; preTokens?: unknown };
+  compactMetadata?: { trigger?: unknown; preTokens?: unknown; precomputed?: unknown };
   message?: {
     id?: unknown;
     model?: unknown;
@@ -110,8 +109,8 @@ export function readFileUsage(filePath: string, skipSidechain: boolean): { model
     // antes do continue de quem não tem. Idle (precomputed) e manual não contam.
     if (entry.type === 'system' && entry.subtype === 'compact_boundary') {
       const meta = entry.compactMetadata;
-      if (meta && meta.trigger === 'auto' && entry.precomputed !== true
-          && typeof meta.preTokens === 'number' && Number.isFinite(meta.preTokens)
+      if (meta && meta.trigger === 'auto' && meta.precomputed !== true
+          && typeof meta.preTokens === 'number' && Number.isFinite(meta.preTokens) && meta.preTokens > 0
           && lastModel !== undefined) {
         const version = typeof entry.version === 'string' ? entry.version : lastVersion;
         limitCompaction = {
