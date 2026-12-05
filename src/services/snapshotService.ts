@@ -29,7 +29,10 @@ export interface SnapshotBridge {
 // Ponto de compactação (medidor de contexto): configuração do usuário e memória
 // por modelo. Opcional: sem ele, o medidor segue contra a janela como antes.
 export interface SnapshotCompaction {
-  config: { read(cwd: string | null, model: string, window: number): number | undefined };
+  config: {
+    read(cwd: string | null, model: string, window: number, version?: string): number | undefined;
+    autoCompactOff(cwd: string | null): boolean;
+  };
   points: Pick<CompactionPointsStore, 'get' | 'record' | 'drop'>;
 }
 
@@ -132,7 +135,7 @@ export class SnapshotService {
     } else {
       rawUsage = this.usageParser.usageForSession(chosen.sessionId, chosen.cwd, usageAgents);
     }
-    const basis = this.contextBasis(rawUsage, chosen.cwd, bridgeFile, mainCompaction);
+    const basis = this.contextBasis(rawUsage, chosen, bridgeFile, mainCompaction);
     const usage = this.withBridgeUsage(rawUsage, bridgeFile, modStatus?.installed === true, basis);
     const bridgeState = this.bridgeStatus(modStatus, bridgeFile, liveSession);
     // R2: só enquanto nenhum agente da sessão chamou uma ferramenta de lista. Versão e modelo vêm da última entrada
@@ -208,11 +211,15 @@ export class SnapshotService {
   // > janela cheia. Também mantém a memória por modelo (grava o que a sessão ensinou,
   // esquece o que o contexto já ultrapassou). Sem base devolve undefined.
   private contextBasis(
-    usage: SessionUsage, cwd: string | null, file: BridgeFile | undefined, session: LimitCompaction | undefined,
+    usage: SessionUsage, chosen: SessionSummary, file: BridgeFile | undefined, session: LimitCompaction | undefined,
   ): { limit: number; basis: ContextBasis; window: number } | undefined {
     const compaction = this.compaction;
     const context = usage.context;
     if (!compaction || !context) return undefined;
+    const cwd = chosen.cwd;
+    // Compactação automática desligada: não há ponto. O medidor fica contra a janela e a
+    // memória não aprende nem esquece nada com esta sessão.
+    if (compaction.config.autoCompactOff(cwd)) return undefined;
     const main = usage.byAgent.find(a => a.isMain);
     const model = main?.currentModel;
     if (!model) return undefined;
@@ -224,12 +231,16 @@ export class SnapshotService {
       model,
       ...(main?.currentVersion !== undefined ? { version: main.currentVersion } : {}),
       window,
-      configPoint: compaction.config.read(cwd, model, window),
+      configPoint: compaction.config.read(cwd, model, window, main?.currentVersion),
       ...(session ? { session } : {}),
       remembered: compaction.points.get(model),
     });
     if (sessionUsable && session) compaction.points.record(model, session);
-    if (result.staleModelPoint) compaction.points.drop(model, new Date(this.now()).toISOString());
+    // A hora do esquecimento é a última atividade da conversa, não o relógio: uma sessão
+    // antiga reaberta não apaga um ponto que outra sessão aprendeu depois dela.
+    if (result.staleModelPoint && Number.isFinite(chosen.updatedAt)) {
+      compaction.points.drop(model, new Date(chosen.updatedAt).toISOString());
+    }
     return result.basis ? { limit: result.limit, basis: result.basis, window } : undefined;
   }
 

@@ -19,7 +19,9 @@ type FileShape = Record<string, Entry>;
 function isPoint(e: unknown): e is RememberedPoint {
   if (!e || typeof e !== 'object') return false;
   const p = e as Record<string, unknown>;
-  return typeof p.preTokens === 'number' && typeof p.at === 'string' && typeof p.version === 'string';
+  // preTokens zero, negativo ou não finito não é ponto: a entrada vale como sem memória.
+  return typeof p.preTokens === 'number' && Number.isFinite(p.preTokens) && p.preTokens > 0
+    && typeof p.at === 'string' && typeof p.version === 'string';
 }
 
 function isDropped(e: unknown): e is DroppedEntry {
@@ -69,10 +71,17 @@ export class CompactionPointsStore {
     return true;
   }
 
-  drop(model: string, nowIso: string): boolean {
+  // `atIso` é a hora da observação que venceu o ponto (a última atividade da sessão).
+  // Observação sem hora, ou não posterior ao ponto vivo, não apaga: o ponto pode ter
+  // sido aprendido por outra sessão depois do que esta viu.
+  drop(model: string, atIso: string): boolean {
+    const t = Date.parse(atIso);
+    if (Number.isNaN(t)) return false;
     const data = this.read();
-    if (!isPoint(data[model])) return false;
-    data[model] = { droppedAt: nowIso };
+    const entry = data[model];
+    if (!isPoint(entry)) return false;
+    if (t <= Date.parse(entry.at)) return false;
+    data[model] = { droppedAt: atIso };
     this.write(data);
     return true;
   }

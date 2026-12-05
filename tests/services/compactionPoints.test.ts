@@ -74,6 +74,39 @@ describe('CompactionPointsStore', () => {
     expect(fs.statSync(file).mtimeMs).toBe(mtime);
   });
 
+  it('drop com hora igual ou anterior ao at do ponto vivo devolve false e não grava', () => {
+    const store = new CompactionPointsStore(file);
+    store.record(MODEL, comp('2026-12-05T02:00:00Z', 100));
+    const content = fs.readFileSync(file, 'utf8');
+    const mtime = fs.statSync(file).mtimeMs;
+    expect(store.drop(MODEL, '2026-12-05T01:00:00Z')).toBe(false);
+    expect(store.drop(MODEL, '2026-12-05T02:00:00.000Z')).toBe(false);
+    expect(fs.readFileSync(file, 'utf8')).toBe(content);
+    expect(fs.statSync(file).mtimeMs).toBe(mtime);
+    expect(store.get(MODEL)?.preTokens).toBe(100);
+  });
+
+  it('drop com hora inválida devolve false e não grava', () => {
+    const store = new CompactionPointsStore(file);
+    store.record(MODEL, comp('2026-12-05T02:00:00Z', 100));
+    const content = fs.readFileSync(file, 'utf8');
+    expect(store.drop(MODEL, 'não é hora')).toBe(false);
+    expect(store.drop(MODEL, '')).toBe(false);
+    expect(fs.readFileSync(file, 'utf8')).toBe(content);
+    expect(store.get(MODEL)?.preTokens).toBe(100);
+  });
+
+  it('entrada com preTokens zero, negativo ou não finito não é memória', () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    for (const preTokens of [0, -5, null, 'x']) {
+      fs.writeFileSync(file, JSON.stringify({ [MODEL]: { preTokens, version: '2.1.335', at: '2026-12-05T01:00:00Z' } }));
+      expect(new CompactionPointsStore(file).get(MODEL)).toBeUndefined();
+    }
+    // JSON não tem Infinity; o valor enorme vira Infinity no parse.
+    fs.writeFileSync(file, `{"${MODEL}":{"preTokens":1e999,"version":"2.1.335","at":"2026-12-05T01:00:00Z"}}`);
+    expect(new CompactionPointsStore(file).get(MODEL)).toBeUndefined();
+  });
+
   it('arquivo corrompido: get devolve undefined e o record seguinte grava arquivo válido', () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, '{ não é json');
