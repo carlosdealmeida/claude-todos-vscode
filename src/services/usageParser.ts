@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { transcriptPath, subAgentsDir } from './transcriptPaths';
 import { isApiRequestLine } from './transcriptRecords';
-import type { AgentUsage, CacheStats, ContextUsage, ModelUsage, SessionUsage } from '../types';
+import type { AgentUsage, CacheStats, ContextUsage, LimitCompaction, ModelUsage, SessionUsage } from '../types';
 
 const DEFAULT_CONTEXT_LIMIT = 200_000;
 const ONE_MILLION = 1_000_000;
@@ -47,6 +47,10 @@ interface TranscriptEntry {
   isSidechain?: boolean;
   requestId?: unknown;
   version?: unknown;
+  subtype?: unknown;
+  timestamp?: unknown;
+  precomputed?: unknown;
+  compactMetadata?: { trigger?: unknown; preTokens?: unknown };
   message?: {
     id?: unknown;
     model?: unknown;
@@ -82,7 +86,7 @@ function contextTokens(u: RawUsage): number {
 // de maior output. No transcript principal, entradas isSidechain são puladas
 // (os turnos de sub-agents vêm dos próprios agent-*.jsonl). Compartilhada entre
 // o uso por sessão (UsageParser) e o agregado do projeto (ProjectUsageService).
-export function readFileUsage(filePath: string, skipSidechain: boolean): { models: ModelUsage[]; cache: CacheStats; lastModel?: string; lastVersion?: string; context?: ContextUsage } {
+export function readFileUsage(filePath: string, skipSidechain: boolean): { models: ModelUsage[]; cache: CacheStats; lastModel?: string; lastVersion?: string; context?: ContextUsage; limitCompaction?: LimitCompaction } {
   let lines: string[];
   try {
     lines = fs.readFileSync(filePath, 'utf-8').split('\n');
@@ -96,11 +100,29 @@ export function readFileUsage(filePath: string, skipSidechain: boolean): { model
   let lastModel: string | undefined;
   let lastVersion: string | undefined;
   let lastUsage: RawUsage | undefined;
+  let limitCompaction: LimitCompaction | undefined;
   for (const line of lines) {
     if (!line || isApiRequestLine(line)) continue;
     let entry: TranscriptEntry;
     try { entry = JSON.parse(line) as TranscriptEntry; } catch { continue; }
     if (skipSidechain && entry.isSidechain) continue;
+    // Compactação automática por limite: não tem message.usage, então é tratada
+    // antes do continue de quem não tem. Idle (precomputed) e manual não contam.
+    if (entry.type === 'system' && entry.subtype === 'compact_boundary') {
+      const meta = entry.compactMetadata;
+      if (meta && meta.trigger === 'auto' && entry.precomputed !== true
+          && typeof meta.preTokens === 'number' && Number.isFinite(meta.preTokens)
+          && lastModel !== undefined) {
+        const version = typeof entry.version === 'string' ? entry.version : lastVersion;
+        limitCompaction = {
+          model: lastModel,
+          preTokens: meta.preTokens,
+          at: typeof entry.timestamp === 'string' ? entry.timestamp : '',
+          ...(version !== undefined ? { version } : {}),
+        };
+      }
+      continue;
+    }
     const msg = entry.message;
     if (!msg || !msg.usage || typeof msg.model !== 'string') continue;
     // Entradas sintéticas de erro de API não são uso real do modelo.
@@ -140,7 +162,7 @@ export function readFileUsage(filePath: string, skipSidechain: boolean): { model
     const tokens = contextTokens(lastUsage);
     context = { tokens, limit: contextLimitFor(lastModel, tokens) };
   }
-  return { models: [...byModel.values()], cache, lastModel, lastVersion, context };
+  return { models: [...byModel.values()], cache, lastModel, lastVersion, context, limitCompaction };
 }
 
 export class UsageParser {
@@ -151,18 +173,25 @@ export class UsageParser {
   // all agents. Agents whose transcript file is missing OR has no usage entries
   // are skipped.
   usageForSession(sessionId: string, cwd: string, agents: AgentRef[]): SessionUsage {
+    return this.usageWithCompaction(sessionId, cwd, agents).usage;
+  }
+
+  // Igual ao usageForSession, mas devolve também a última compactação por
+  // limite do transcript PRINCIPAL (a de sub-agents é ignorada).
+  usageWithCompaction(sessionId: string, cwd: string, agents: AgentRef[]): { usage: SessionUsage; mainCompaction?: LimitCompaction } {
     const byAgent: AgentUsage[] = [];
     const sessionCache: CacheStats = { input: 0, read: 0, creation: 0 };
 
     let context: ContextUsage | undefined;
+    let mainCompaction: LimitCompaction | undefined;
     for (const agent of agents) {
       const filePath = agent.isMain
         ? transcriptPath(this.claudeDir, sessionId, cwd)
         : this.subAgentFile(sessionId, cwd, agent.agentId);
       if (!filePath) continue;
 
-      const { models, cache, lastModel, lastVersion, context: fileContext } = readFileUsage(filePath, agent.isMain);
-      if (agent.isMain) context = fileContext;
+      const { models, cache, lastModel, lastVersion, context: fileContext, limitCompaction } = readFileUsage(filePath, agent.isMain);
+      if (agent.isMain) { context = fileContext; mainCompaction = limitCompaction; }
       if (models.length === 0) continue;
 
       byAgent.push({
@@ -181,7 +210,10 @@ export class UsageParser {
     const cacheTotal = sessionCache.input + sessionCache.read + sessionCache.creation;
     const cache = cacheTotal > 0 ? sessionCache : undefined;
 
-    return { byModel: this.aggregate(byAgent), byAgent, context, cache };
+    return {
+      usage: { byModel: this.aggregate(byAgent), byAgent, context, cache },
+      ...(mainCompaction !== undefined ? { mainCompaction } : {}),
+    };
   }
 
   private subAgentFile(sessionId: string, cwd: string, agentId: string): string | null {

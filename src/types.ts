@@ -59,6 +59,15 @@ export interface ContextUsage {
   source?: 'mod';  // presente quando `limit` veio da ponte de dados (item 25)
 }
 
+// Última compactação automática por limite lida de um transcript (record
+// `compact_boundary`). `at` é o timestamp do record ('' se ausente).
+export interface LimitCompaction {
+  model: string;
+  preTokens: number;
+  at: string;
+  version?: string;
+}
+
 export interface CacheStats {
   input: number;     // entrada não-cacheada (Σ input_tokens)
   read: number;      // Σ cache_read_input_tokens
