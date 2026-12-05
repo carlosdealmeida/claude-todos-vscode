@@ -117,6 +117,33 @@ describe('CompactionConfigReader', () => {
     expect(reader().read(null, MODEL, MODEL_WINDOW)).toBeUndefined();
   });
 
+  it('"auto" no modelo bloqueia o topo e o env do mesmo arquivo', () => {
+    write(userSettings, {
+      autoCompactWindow: 300000,
+      env: { [WIN]: '350k' },
+      modelSettings: { [MODEL]: { autoCompactWindow: 'auto' } },
+    });
+    expect(reader().read(null, MODEL, MODEL_WINDOW)).toBeUndefined();
+  });
+
+  it('"auto" numa camada alta encerra a busca: camadas abaixo, ambiente e cache não valem', () => {
+    write(projSettings(), { modelSettings: { [MODEL]: { autoCompactWindow: 'auto' } } });
+    write(userSettings, { env: { [WIN]: '400k' } });
+    write(claudeJson, { autoCompactWindowsCache: { [MODEL]: 400000 } });
+    expect(reader({ [WIN]: '450k' }).read(project, MODEL, MODEL_WINDOW)).toBeUndefined();
+  });
+
+  it('"auto" com percentual usa a janela do modelo', () => {
+    write(projSettings(), { modelSettings: { [MODEL]: { autoCompactWindow: 'auto' } } });
+    write(userSettings, { env: { [WIN]: '400k', [PCT]: '50' } });
+    expect(reader().read(project, MODEL, MODEL_WINDOW)).toBe(500000);
+  });
+
+  it('modelSettings abaixo de 100000 não é reconhecido', () => {
+    write(userSettings, { modelSettings: { [MODEL]: { autoCompactWindow: 50000 } } });
+    expect(reader().read(null, MODEL, MODEL_WINDOW)).toBeUndefined();
+  });
+
   it('autoCompactWindow como objeto por modelo (fallback)', () => {
     write(userSettings, { autoCompactWindow: { 'claude-opus-5-5': 350000 } });
     expect(reader().read(null, MODEL, MODEL_WINDOW)).toBe(350000);

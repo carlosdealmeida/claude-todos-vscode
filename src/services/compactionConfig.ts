@@ -38,7 +38,10 @@ function pickByModel(map: unknown, model: string): unknown {
   return undefined;
 }
 
+const MIN_WINDOW = 100000;
+
 interface Layer {
+  auto?: boolean;
   window?: number;
   pct?: number;
 }
@@ -55,14 +58,22 @@ function layerOf(raw: Raw, model: string): Layer {
   if (!raw) return {};
   const env = asRecord(raw.env);
   const top = raw.autoCompactWindow;
-  const perModel =
-    asRecord(pickByModel(raw.modelSettings, model))?.autoCompactWindow
-    ?? (asRecord(top) ? pickByModel(top, model) : undefined);
+  const pct = parsePct(env?.[PCT_ENV]);
+  const msValue = asRecord(pickByModel(raw.modelSettings, model))?.autoCompactWindow;
+  // "auto" no modelo é um "sem janela" explícito: o Claude Code usa o padrão dele, que
+  // não conhecemos. Encerra a busca da janela (topo, env do arquivo e camadas abaixo).
+  if (typeof msValue === 'string' && msValue.trim().toLowerCase() === 'auto') {
+    return { auto: true, pct };
+  }
+  // Abaixo do mínimo do formato (100000) não é valor reconhecido: sem prova, ignora.
+  const msWindow = parseTokenCount(msValue);
+  const perModel = msWindow !== undefined && msWindow >= MIN_WINDOW ? msWindow : undefined;
   const window =
-    parseTokenCount(perModel)
+    perModel
+    ?? parseTokenCount(asRecord(top) ? pickByModel(top, model) : undefined)
     ?? (asRecord(top) ? undefined : parseTokenCount(top))
     ?? parseTokenCount(env?.[WINDOW_ENV]);
-  return { window, pct: parsePct(env?.[PCT_ENV]) };
+  return { window, pct };
 }
 
 // Lê o ponto de compactação configurado pelo usuário. Precedência, do mais específico
@@ -95,9 +106,12 @@ export class CompactionConfigReader {
       pct: parsePct(this.env[PCT_ENV]),
     });
 
-    let window = layers.find(l => l.window !== undefined)?.window;
+    // A primeira camada com "auto" ou com janela decide; "auto" encerra a busca (sem
+    // janela e sem cache). O percentual é buscado de forma independente.
+    const decisive = layers.find(l => l.auto || l.window !== undefined);
+    let window = decisive?.window;
     const pct = layers.find(l => l.pct !== undefined)?.pct;
-    if (window === undefined) {
+    if (!decisive) {
       const cache = this.readFile(this.claudeJsonPath)?.autoCompactWindowsCache;
       window = parseTokenCount(pickByModel(cache, model));
     }
