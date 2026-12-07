@@ -87,7 +87,8 @@ restrito ao workspace, a lista `TodoWrite` (main agent + sub-agents) e o uso de 
 >   extensão oficial já conta assim (2.1.335). O painel divide pela janela do modelo. Medido: as três
 >   compactações por limite da 2.1.335 nesta máquina (fora as ociosas) dispararam com 368K, 369K e
 >   392K, e o painel marcava **36–37%, verde**. Ver **item 2**.
-> - **🐛 Lacuna nossa: agentes de Workflow fora do painel.** Os transcripts dos agentes que o
+> - **✅ Lacuna nossa: agentes de Workflow fora do painel — corrigida no master em 2026-12-07 (sai na
+>   0.26.0).** Os transcripts dos agentes que o
 >   `Workflow` lança ficam em `<sessão>/subagents/workflows/wf_<id>/agent-*.jsonl`, e os três leitores
 >   (árvore, tabela de tokens e dashboard) só listam `subagents/agent-*.jsonl`. O agent map oficial
 >   tem o mesmo buraco ([#112852](https://github.com/anthropics/claude-code/issues/112852)). Ver **item 13**.
@@ -102,8 +103,8 @@ restrito ao workspace, a lista `TodoWrite` (main agent + sub-agents) e o uso de 
 > - **Code Mode (2.1.323, experimental):** o Claude escreve JavaScript que chama as ferramentas, e
 >   [#113552](https://github.com/anthropics/claude-code/issues/113552) mostra `TaskCreate` rodando de dentro do script. Não sabemos se o transcript ainda
 >   grava essas chamadas como `tool_use`; se não gravar, a lista some nesse modo. Ver **R2**.
-> - **Modelo desconhecido passou a valer 1M (2.1.323)**; o nosso `contextLimitFor` segue em 200K
->   para nomes que não reconhece. Ver item 2.
+> - **Modelo desconhecido passou a valer 1M (2.1.323)**; o nosso `contextLimitFor` seguia em 200K
+>   para nomes que não reconhece. ✅ Alinhado no master em 2026-12-07 (sai na 0.26.0). Ver item 2.
 
 ## Validação de mercado (já entregue pela extensão)
 
@@ -228,7 +229,7 @@ material para README/divulgação. Comentários já postados com disclosure de a
 |---|---|---|---|
 | [#109446](https://github.com/anthropics/claude-code/issues/109446) | `COMPLETED` 2026-11-29, **41 reações**, 16 comentários | A 2.1.323 removeu o `subagentStatusLine` sem substituto: contexto, custo, modelo e esforço por agente ficaram invisíveis | Itens 6a, 13 e 20. Maior número de reações do período; o recurso voltou na 2.1.326. Um comentário resume o nosso diferencial: *"parsing logs after the fact can't drive a live display"*, e o painel faz essa leitura ao vivo. Superfície = TUI → **não comentar**; material de divulgação. |
 | [#113097](https://github.com/anthropics/claude-code/issues/113097) | aberta, `platform:vscode` | Painel lateral com o mapa de passos da sessão e nomes legíveis | = o painel (lista + árvore). Candidata a comentário com disclosure. |
-| [#112852](https://github.com/anthropics/claude-code/issues/112852) / [#110310](https://github.com/anthropics/claude-code/issues/110310) | aberta / `COMPLETED` | Extensão VS Code: "0 agents" com Workflow rodando e agent map sem os agentes dele; tarefas em background fora da contagem | Item 13. **A nossa árvore tem o mesmo buraco com Workflow** (ver item 13): não comentar antes de corrigir. |
+| [#112852](https://github.com/anthropics/claude-code/issues/112852) / [#110310](https://github.com/anthropics/claude-code/issues/110310) | aberta / `COMPLETED` | Extensão VS Code: "0 agents" com Workflow rodando e agent map sem os agentes dele; tarefas em background fora da contagem | Item 13. A nossa árvore tinha o mesmo buraco com Workflow; corrigido no master em 2026-12-07. Só comentar depois que a 0.26.0 estiver publicada. |
 | [#113740](https://github.com/anthropics/claude-code/issues/113740) / [#110679](https://github.com/anthropics/claude-code/issues/110679) / [#113140](https://github.com/anthropics/claude-code/issues/113140) | abertas, `platform:vscode` | A lista de sessões da extensão oficial não pega arquivos novos no disco sem reload | Item 5: o nosso picker observa o disco. |
 | [#112270](https://github.com/anthropics/claude-code/issues/112270) / [#110495](https://github.com/anthropics/claude-code/issues/110495) / [#110988](https://github.com/anthropics/claude-code/issues/110988) / [#109843](https://github.com/anthropics/claude-code/issues/109843) / [#108366](https://github.com/anthropics/claude-code/issues/108366) / [#109497](https://github.com/anthropics/claude-code/issues/109497) / [#111446](https://github.com/anthropics/claude-code/issues/111446) / [#108748](https://github.com/anthropics/claude-code/issues/108748) | #110495 e #110988 `DUPLICATE`, #109843 `NOT_PLANNED` (o autor desistiu), as demais abertas | Modelo ou esforço do sub-agent errado ou invisível (painel de sub-agent do VS Code, statusline, agent view, `/workflows`, desktop) | 23º a 30º casos (item 20). #112270 é na extensão VS Code: o painel mostra "Fable 5.2" para sub-agents em Opus. |
 | [#107010](https://github.com/anthropics/claude-code/issues/107010) / [#109809](https://github.com/anthropics/claude-code/issues/109809) | abertas | Hora da última atividade de cada agente em background; idade e última saída das tarefas em background | Ideia nova no item 13: os timestamps por nó já estão no transcript. |
@@ -384,6 +385,11 @@ de tokens do 0.3.0).
   corrige depois de passar de 200K. Alinhar com o Claude Code: desconhecido = 1M, a não ser com
   `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`. O Fable 5.2 (2.1.321) já casa o `fable` da regex; o desktop com a
   2.1.317 embutida rodou o Fable 5.2 em 200K por falta de catálogo ([#108640](https://github.com/anthropics/claude-code/issues/108640)), sem efeito aqui.
+  **✅ Juntado no master em 2026-12-07 (sai na 0.26.0).** Nome desconhecido vale 1M; nomes antigos
+  conhecidos (`claude-3`, `claude-2`, `instant`, Haiku 1–4) seguem em 200K. O
+  `CLAUDE_CODE_DISABLE_1M_CONTEXT` volta a 200K e o `CLAUDE_CODE_MAX_CONTEXT_TOKENS` define a janela
+  de um id `claude-*` não reconhecido, lidos do ambiente e do `env` dos settings, na mesma ordem do
+  ponto de compactação. Um uso observado acima da janela ainda a eleva.
 
 ### 3. Visibilidade de custo: cached vs uncached ✅ ENTREGUE (0.5.0)
 - **Issue:** [#44779](https://github.com/anthropics/claude-code/issues/44779) — labels `area:cost`, `area:tui`, `area:statusline`
@@ -717,6 +723,14 @@ valendo como backlog.)*
   do workflow) não vale para esse formato. Aqui: 2 runs (2.1.330), um agente em cada. **Correção:** ler
   também `subagents/workflows/*/agent-*.jsonl`, pendurar os agentes num nó do Workflow (nome pelo
   `meta.name` do script, fase pelo `workflowPhase`) e somar os tokens na tabela e no dashboard.
+  **✅ Juntado no master em 2026-12-07 (sai na 0.26.0).** Cada execução vira um nó com o nome do
+  workflow e a linha "fase · feitos/total agentes"; os agentes ficam dentro dele com o selo da fase, a
+  lista e os tokens, que entram na tabela e no dashboard. O nó fica sob quem disparou (main ou
+  sub-agent, achado pelo `tool_result` ou pelo texto "Workflow launched"). Termina com o
+  `wf_<id>.json`, com a notificação do `taskId`, com a sessão morta, com o disparo anterior ao
+  `aliveSince` ou depois de 30 min sem atividade. O clique numa tarefa abre o transcript certo.
+  Conferido contra as 2 runs reais desta máquina. Ficou para depois: cache por mtime do journal (~42 ms
+  por refresh).
 - **Ideia (varredura 2026-12-04) — última atividade por nó:** [#107010](https://github.com/anthropics/claude-code/issues/107010) e [#109809](https://github.com/anthropics/claude-code/issues/109809) pedem a hora da
   última atividade de agentes e tarefas em background (*"a wait that hung for 12 hours looks the same as
   one started a minute ago"*). O transcript de cada nó já traz o timestamp do último record; um "há 3 min"
