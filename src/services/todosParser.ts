@@ -6,6 +6,15 @@ import { readSubAgentMeta, type SubAgentMeta } from './subAgentMeta';
 import { TranscriptActivity } from './transcriptActivity';
 import { collectAgentLifecycle, mergeLifecycles, WAITING_SILENCE_MS, type LifecycleEntry } from './agentLifecycle';
 import { isApiRequestLine } from './transcriptRecords';
+import {
+  collectWorkflowDispatches,
+  listWorkflowAgentFiles,
+  listWorkflowRunIds,
+  readWorkflowJournal,
+  readWorkflowRunFile,
+  workflowNameFromScript,
+  type WorkflowDispatch,
+} from './workflowRuns';
 
 const VALID_STATUSES: TodoStatus[] = ['pending', 'in_progress', 'completed'];
 
@@ -79,6 +88,28 @@ interface Dispatch {
   label?: string;   // input.name ?? input.description da invocação
   prompt?: string;
   result: 'none' | 'completed' | 'rejected';
+}
+
+// Um transcript de agente lido no passe 1 do listSubAgents. `runId` só nos
+// agentes de uma run do Workflow (subagents/workflows/<runId>/).
+interface FileInfo {
+  agentId: string;
+  runId?: string;
+  prompt: string | null;
+  todos: Todo[];
+  todosUpdatedAt?: number;
+  updatedAt: number;
+  meta: SubAgentMeta | null;
+  dispatches: Map<string, Dispatch>;
+  workflowDispatches: Map<string, WorkflowDispatch>;
+  lifecycle: Map<string, LifecycleEntry>;
+}
+
+// Disparo de Workflow com o dono do transcript onde ele está (sessionId ou agentId).
+interface OwnedWorkflowDispatch {
+  ownerAgentId: string;
+  dispatch: WorkflowDispatch;
+  ordinal: number;
 }
 
 // tool_use que espera o usuário -> tipo da espera.
@@ -324,43 +355,48 @@ export class TodosParser {
     const dir = this.subAgentsDir(sessionId, cwd);
     if (!dir) return none;
 
-    let files: string[];
+    // Os transcripts de subagents/ e os das runs do Workflow
+    // (subagents/workflows/<runId>/). Um agentId visto nos dois lugares vira um
+    // só, o de subagents/ (que tem o toolUseId no meta).
+    const sources: { agentId: string; filePath: string; runId?: string }[] = [];
     try {
-      files = fs.readdirSync(dir).filter(f => f.startsWith('agent-') && f.endsWith('.jsonl'));
+      for (const f of fs.readdirSync(dir)) {
+        if (f.startsWith('agent-') && f.endsWith('.jsonl')) {
+          sources.push({ agentId: f.slice('agent-'.length, -'.jsonl'.length), filePath: path.join(dir, f) });
+        }
+      }
     } catch {
       return none;
     }
-    if (files.length === 0) return none;
+    const sourceIds = new Set(sources.map(s => s.agentId));
+    for (const wf of listWorkflowAgentFiles(dir)) {
+      if (sourceIds.has(wf.agentId)) continue;
+      sourceIds.add(wf.agentId);
+      sources.push(wf);
+    }
+    const runIds = listWorkflowRunIds(dir);
+    if (sources.length === 0 && runIds.length === 0) return none;
 
     // Pass 1 — lê cada arquivo uma única vez: prompt, todos, meta e os
-    // dispatches de Agent feitos DENTRO daquele transcript (para aninhados).
-    interface FileInfo {
-      agentId: string;
-      prompt: string | null;
-      todos: Todo[];
-      todosUpdatedAt?: number;
-      updatedAt: number;
-      meta: SubAgentMeta | null;
-      dispatches: Map<string, Dispatch>;
-      lifecycle: Map<string, LifecycleEntry>;
-    }
+    // dispatches de Agent e de Workflow feitos DENTRO daquele transcript (para aninhados).
     const infos: FileInfo[] = [];
     let listToolUsed = false;
-    for (const file of files) {
-      const filePath = path.join(dir, file);
-      const lines = this.readLines(filePath);
+    for (const source of sources) {
+      const lines = this.readLines(source.filePath);
       let updatedAt = 0;
-      try { updatedAt = fs.statSync(filePath).mtimeMs; } catch { /* ignore */ }
+      try { updatedAt = fs.statSync(source.filePath).mtimeMs; } catch { /* ignore */ }
       const { parsed, listToolUsed: used } = this.readLastTodosFromLines(lines, false);
       if (used) listToolUsed = true;
       infos.push({
-        agentId: file.slice('agent-'.length, -'.jsonl'.length),
+        agentId: source.agentId,
+        ...(source.runId !== undefined ? { runId: source.runId } : {}),
         prompt: this.firstUserPrompt(lines),
         todos: parsed?.todos ?? [],
         todosUpdatedAt: parsed?.updatedAt,
         updatedAt,
-        meta: readSubAgentMeta(filePath),
+        meta: readSubAgentMeta(source.filePath),
         dispatches: this.collectDispatches(lines, false),
+        workflowDispatches: collectWorkflowDispatches(lines),
         lifecycle: collectAgentLifecycle(lines),
       });
     }
@@ -368,16 +404,25 @@ export class TodosParser {
     // Índice global: toolUseId -> dono do transcript onde a invocação vive.
     // Main primeiro (dono = sessionId); first-wins em colisão (defensivo —
     // ids de tool_use são únicos por construção). O ordinal preserva a ordem
-    // de invocação para desempate estável na ordenação final.
+    // de invocação para desempate estável na ordenação final. Os disparos de
+    // Workflow (runId -> dono) dividem o mesmo contador.
     const index = new Map<string, { ownerAgentId: string; dispatch: Dispatch; ordinal: number }>();
+    const workflowIndex = new Map<string, OwnedWorkflowDispatch>();
     let ord = 0;
+    const addWorkflowDispatches = (owner: string, found: Map<string, WorkflowDispatch>): void => {
+      for (const [runId, d] of found) {
+        if (!workflowIndex.has(runId)) workflowIndex.set(runId, { ownerAgentId: owner, dispatch: d, ordinal: ord++ });
+      }
+    };
     for (const [id, d] of this.collectDispatches(mainLines, true)) {
       if (!index.has(id)) index.set(id, { ownerAgentId: sessionId, dispatch: d, ordinal: ord++ });
     }
+    addWorkflowDispatches(sessionId, collectWorkflowDispatches(mainLines));
     for (const info of infos) {
       for (const [id, d] of info.dispatches) {
         if (!index.has(id)) index.set(id, { ownerAgentId: info.agentId, dispatch: d, ordinal: ord++ });
       }
+      addWorkflowDispatches(info.agentId, info.workflowDispatches);
     }
 
     // R6: ciclo de vida dos sub-agents assíncronos (lançamento, retomada e
@@ -410,6 +455,8 @@ export class TodosParser {
 
     for (const info of infos) {
       if (seen.has(info.agentId)) continue;
+      // Os agentes de Workflow não têm disparo de Agent: a montagem da run cuida deles.
+      if (info.runId !== undefined) continue;
 
       if (info.meta?.toolUseId) {
         const entry = index.get(info.meta.toolUseId);
@@ -463,6 +510,14 @@ export class TodosParser {
       });
     }
 
+    // O nó de cada run entra na ordenação junto com os sub-agents; os agentes
+    // da run vão depois da lista, na ordem dela (o buildTree preserva a ordem
+    // entre irmãos).
+    const runs = this.workflowRuns({
+      sessionId, subagentsDir: dir, runIds, infos, workflowIndex, lifecycle, sessionAlive, aliveSince,
+    });
+    for (const run of runs.values()) pending.push({ agent: run.node, ordinal: run.ordinal });
+
     pending.sort((a, b) => {
       const ga = this.subAgentGroup(a.agent);
       const gb = this.subAgentGroup(b.agent);
@@ -470,7 +525,93 @@ export class TodosParser {
       if (a.agent.updatedAt !== b.agent.updatedAt) return b.agent.updatedAt - a.agent.updatedAt;
       return a.ordinal - b.ordinal;
     });
-    return { agents: pending.map(p => p.agent), listToolUsed };
+    const agents = pending.map(p => p.agent);
+    for (const a of pending) {
+      const run = runs.get(a.agent.agentId);
+      if (run?.node === a.agent) agents.push(...run.agents);
+    }
+    return { agents, listToolUsed };
+  }
+
+  // Um nó sintético por pasta de run do Workflow que tenha ao menos um agente
+  // ou um `started` no journal, com os agentes da run (só os que têm
+  // transcript). Chave: runId, que é também o agentId do nó.
+  private workflowRuns(ctx: {
+    sessionId: string;
+    subagentsDir: string;
+    runIds: string[];
+    infos: FileInfo[];
+    workflowIndex: Map<string, OwnedWorkflowDispatch>;
+    lifecycle: Map<string, LifecycleEntry>;
+    sessionAlive: boolean;
+    aliveSince: number | undefined;
+  }): Map<string, { node: AgentTodos; ordinal: number; agents: AgentTodos[] }> {
+    const out = new Map<string, { node: AgentTodos; ordinal: number; agents: AgentTodos[] }>();
+    const sessionDir = path.dirname(ctx.subagentsDir);
+    for (const runId of ctx.runIds) {
+      const journal = readWorkflowJournal(path.join(ctx.subagentsDir, 'workflows', runId));
+      const members = ctx.infos.filter(i => i.runId === runId);
+      if (members.length === 0 && journal.started.length === 0) continue;
+
+      const runFile = readWorkflowRunFile(sessionDir, runId);
+      const owned = ctx.workflowIndex.get(runId);
+      const dispatch = owned?.dispatch;
+      const updatedAt = Math.max(journal.mtimeMs, ...members.map(m => m.updatedAt));
+      // O disparo é sempre em background: o tool_result imediato não é fim. Sem
+      // fim no disco nem notificação, a run só roda com a sessão viva, lançada
+      // pelo processo vivo e sem passar do silêncio do agente em espera.
+      const completed = runFile !== null
+        || (dispatch?.taskId !== undefined && ctx.lifecycle.get(dispatch.taskId)?.state === 'stopped')
+        || !ctx.sessionAlive
+        || (dispatch !== undefined && ctx.aliveSince !== undefined && dispatch.at < ctx.aliveSince)
+        || Date.now() - updatedAt > WAITING_SILENCE_MS;
+
+      const lastStarted = journal.started.length > 0 ? journal.started[journal.started.length - 1] : undefined;
+      const phase = runFile?.lastPhase ?? lastStarted?.phase;
+      const node: AgentTodos = {
+        sessionId: ctx.sessionId,
+        agentId: runId,
+        name: dispatch?.workflowName ?? runFile?.workflowName ?? workflowNameFromScript(sessionDir, runId) ?? runId,
+        isMain: false,
+        status: completed ? 'completed' : 'running',
+        todos: [],
+        updatedAt,
+        agentType: 'workflow',
+        workflow: {
+          ...(phase !== undefined ? { phase } : {}),
+          done: journal.finished.size,
+          total: Math.max(journal.started.length, members.length),
+        },
+      };
+      if (owned) node.parentAgentId = owned.ownerAgentId;
+
+      // Ordem do journal (a de lançamento); quem só tem arquivo vai no fim, por agentId.
+      const startedAt = new Map(journal.started.map((s, i) => [s.agentId, { ...s, i }]));
+      const rank = (id: string) => startedAt.get(id)?.i ?? Number.MAX_SAFE_INTEGER;
+      members.sort((a, b) => rank(a.agentId) - rank(b.agentId)
+        || (a.agentId < b.agentId ? -1 : a.agentId > b.agentId ? 1 : 0));
+      const agents = members.map((info): AgentTodos => {
+        const started = startedAt.get(info.agentId);
+        const agent: AgentTodos = {
+          sessionId: ctx.sessionId,
+          agentId: info.agentId,
+          name: started?.label ?? info.meta?.description ?? info.agentId,
+          isMain: false,
+          status: completed || journal.finished.has(info.agentId) ? 'completed' : 'running',
+          todos: info.todos,
+          updatedAt: info.updatedAt,
+          ...(info.todosUpdatedAt !== undefined ? { todosUpdatedAt: info.todosUpdatedAt } : {}),
+          parentAgentId: runId,
+        };
+        if (info.meta?.agentType !== undefined) agent.agentType = info.meta.agentType;
+        if (info.meta?.spawnDepth !== undefined) agent.depth = info.meta.spawnDepth;
+        const agentPhase = info.meta?.workflowPhase ?? started?.phase;
+        if (agentPhase !== undefined) agent.workflowPhase = agentPhase;
+        return agent;
+      });
+      out.set(runId, { node, ordinal: owned ? owned.ordinal : Number.MAX_SAFE_INTEGER, agents });
+    }
+    return out;
   }
 
   // Varre um transcript e devolve os disparos do tool Agent: toolUseId ->

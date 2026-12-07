@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   listWorkflowAgentFiles,
+  listWorkflowRunIds,
   readWorkflowJournal,
   readWorkflowRunFile,
   workflowNameFromScript,
@@ -47,6 +48,18 @@ describe('workflowRuns', () => {
 
     it('returns an empty list when there is no workflows folder', () => {
       expect(listWorkflowAgentFiles(path.join(dir, 'nada'))).toEqual([]);
+    });
+  });
+
+  describe('listWorkflowRunIds', () => {
+    it('lists safe run folders, with or without agents', () => {
+      const sub = path.join(dir, 'subagents');
+      write('subagents/workflows/wf_a1/agent-a11.jsonl', '');
+      write('subagents/workflows/wf_b2/journal.jsonl', '');
+      write('subagents/workflows/wf_x..y/journal.jsonl', '');
+      write('subagents/workflows/solto.txt', '');
+      expect(listWorkflowRunIds(sub).sort()).toEqual(['wf_a1', 'wf_b2']);
+      expect(listWorkflowRunIds(path.join(dir, 'nada'))).toEqual([]);
     });
   });
 

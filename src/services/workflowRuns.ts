@@ -40,6 +40,14 @@ export function listWorkflowAgentFiles(subagentsDir: string): WorkflowAgentFile[
   return out;
 }
 
+// Pastas de run em subagents/workflows/ (nome seguro), tenham ou não agentes:
+// uma run recém-lançada pode ter só o journal.
+export function listWorkflowRunIds(subagentsDir: string): string[] {
+  return safeDirents(path.join(subagentsDir, 'workflows'))
+    .filter(d => d.isDirectory() && SAFE_SESSION_ID.test(d.name))
+    .map(d => d.name);
+}
+
 export interface WorkflowJournal {
   started: { agentId: string; label?: string; phase?: string }[];
   finished: Set<string>;
