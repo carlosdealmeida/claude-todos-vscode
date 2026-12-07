@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildTree, isHistory } from '../../src/webview/tree';
+import { buildTree, isHistory, isHistoryNode } from '../../src/webview/tree';
 import type { AgentTodos } from '../../src/types';
 
 function agent(over: Partial<AgentTodos> & { agentId: string }): AgentTodos {
@@ -74,6 +74,33 @@ describe('buildTree', () => {
     const roots = buildTree([main, filho, pai]);
     const paiNode = roots[0].children.find(c => c.agent.agentId === 'pai')!;
     expect(paiNode.children.map(c => c.agent.agentId)).toEqual(['filho']);
+  });
+});
+
+describe('isHistoryNode', () => {
+  const run = (over: Partial<AgentTodos> = {}) =>
+    agent({ agentId: 'wf_1', agentType: 'workflow', status: 'completed', workflow: { done: 1, total: 1 }, ...over });
+  const withList = { todos: [{ content: 'c', activeForm: 'C', status: 'completed' as const }] };
+
+  it('run node finished with no list in any agent is history', () => {
+    const node = { agent: run(), children: [{ agent: agent({ agentId: 'a', status: 'completed' }), children: [] }] };
+    expect(isHistoryNode(node)).toBe(true);
+  });
+
+  it('run node finished whose agent has todos is not history', () => {
+    const node = { agent: run(), children: [{ agent: agent({ agentId: 'a', status: 'completed', ...withList }), children: [] }] };
+    expect(isHistoryNode(node)).toBe(false);
+  });
+
+  it('looks at nested descendants too', () => {
+    const deep = { agent: agent({ agentId: 'b', ...withList }), children: [] };
+    const node = { agent: run(), children: [{ agent: agent({ agentId: 'a', status: 'completed' }), children: [deep] }] };
+    expect(isHistoryNode(node)).toBe(false);
+  });
+
+  it('running run node is not history; plain nodes follow isHistory', () => {
+    expect(isHistoryNode({ agent: run({ status: 'running' }), children: [] })).toBe(false);
+    expect(isHistoryNode({ agent: agent({ agentId: 'x', status: 'completed' }), children: [] })).toBe(true);
   });
 });
 

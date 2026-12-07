@@ -1,7 +1,7 @@
 <script lang="ts">
   import AgentTree from './AgentTree.svelte';
   import AgentSection from './AgentSection.svelte';
-  import { isHistory, type AgentNode } from '../tree';
+  import { isHistoryNode, type AgentNode } from '../tree';
   import { agentTotalTokens, runTokens } from '../format';
   import { todosStore } from '../stores.svelte';
   import type { SessionUsage } from '../../types';
@@ -17,7 +17,7 @@
   let agentUsage = $derived(usage?.byAgent.find(a => a.agentId === node.agent.agentId));
 
   function isFirstHistory(children: AgentNode[], i: number): boolean {
-    return isHistory(children[i].agent) && (i === 0 || !isHistory(children[i - 1].agent));
+    return isHistoryNode(children[i]) && (i === 0 || !isHistoryNode(children[i - 1]));
   }
 </script>
 
@@ -38,7 +38,7 @@
         <div class="history-divider">{todosStore.t('app.historyDivider')}</div>
       {/if}
       <div class="branch" class:railed={level < 3}>
-        <AgentTree node={child} level={childLevel} {usage} history={isHistory(child.agent)} {mainModel} />
+        <AgentTree node={child} level={childLevel} {usage} history={isHistoryNode(child)} {mainModel} />
       </div>
     {/each}
   </div>

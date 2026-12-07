@@ -783,15 +783,18 @@ describe('SnapshotService com o ponto de compactação', () => {
 
   describe('modelo desconhecido', () => {
     const NOVA = 'claude-nova-9';
-    const novaUsage = {
+    // O limite inicial do stub é o contrário do esperado em cada teste: só a
+    // refação da janela (withModelWindow) leva ao valor certo.
+    const usageOf1 = (model: string, limit: number) => ({
       usageWithCompaction: () => ({
         usage: {
           byModel: [],
-          byAgent: [{ agentId: 'a', name: 'Main agent', isMain: true, models: [], currentModel: NOVA, currentVersion: '2.1.335' }],
-          context: { tokens: 150_000, limit: 200_000 },
+          byAgent: [{ agentId: 'a', name: 'Main agent', isMain: true, models: [], currentModel: model, currentVersion: '2.1.335' }],
+          context: { tokens: 150_000, limit },
         },
       }),
-    };
+    });
+    const novaUsage = usageOf1(NOVA, 200_000);
     const withOpts = (opts: object) => ({
       ...fakes(),
       config: { read: vi.fn(() => undefined), autoCompactOff: vi.fn(() => false), modelWindowOptions: vi.fn(() => opts) },
@@ -803,9 +806,17 @@ describe('SnapshotService com o ponto de compactação', () => {
       expect(c.config.modelWindowOptions).toHaveBeenCalledWith('/p');
     });
 
-    it('com disable1M a janela é 200K', () => {
+    it('com disable1M a janela é 200K (modelo que já seria 1M)', () => {
       const c = withOpts({ disable1M: true });
-      expect(make(novaUsage, { ...fakes(), config: c.config }).build()?.usage?.context?.limit).toBe(200_000);
+      expect(make(usageOf1('claude-opus-4-8', 1_000_000), { ...fakes(), config: c.config }).build()?.usage?.context?.limit)
+        .toBe(200_000);
+      expect(c.config.modelWindowOptions).toHaveBeenCalledWith('/p');
+    });
+
+    it('com maxContextTokens a janela de um claude- desconhecido é esse valor', () => {
+      const c = withOpts({ disable1M: false, maxContextTokens: 400_000 });
+      expect(make(usageOf1(NOVA, 1_000_000), { ...fakes(), config: c.config }).build()?.usage?.context?.limit)
+        .toBe(400_000);
     });
   });
 

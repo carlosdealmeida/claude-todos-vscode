@@ -519,8 +519,8 @@ export class TodosParser {
     for (const run of runs.values()) pending.push({ agent: run.node, ordinal: run.ordinal });
 
     pending.sort((a, b) => {
-      const ga = this.subAgentGroup(a.agent);
-      const gb = this.subAgentGroup(b.agent);
+      const ga = this.subAgentGroup(a.agent, runs.get(a.agent.agentId)?.agents);
+      const gb = this.subAgentGroup(b.agent, runs.get(b.agent.agentId)?.agents);
       if (ga !== gb) return ga - gb;
       if (a.agent.updatedAt !== b.agent.updatedAt) return b.agent.updatedAt - a.agent.updatedAt;
       return a.ordinal - b.ordinal;
@@ -571,6 +571,9 @@ export class TodosParser {
 
       const lastStarted = journal.started.length > 0 ? journal.started[journal.started.length - 1] : undefined;
       const phase = runFile?.lastPhase ?? lastStarted?.phase;
+      // Só conta quem a run conhece (um `started` ou um arquivo): um `result`
+      // de agentId desconhecido não pode dar "1/0".
+      const known = new Set<string>([...journal.started.map(s => s.agentId), ...members.map(m => m.agentId)]);
       const node: AgentTodos = {
         sessionId: ctx.sessionId,
         agentId: runId,
@@ -582,8 +585,8 @@ export class TodosParser {
         agentType: 'workflow',
         workflow: {
           ...(phase !== undefined ? { phase } : {}),
-          done: journal.finished.size,
-          total: Math.max(journal.started.length, members.length),
+          done: [...journal.finished].filter(id => known.has(id)).length,
+          total: known.size,
         },
       };
       if (owned) node.parentAgentId = owned.ownerAgentId;
@@ -701,9 +704,11 @@ export class TodosParser {
     return null;
   }
 
-  private subAgentGroup(agent: AgentTodos): number {
+  // `runAgents`: os agentes de uma run; o nó dela não tem lista própria, mas
+  // conta como "com lista" quando algum agente tem.
+  private subAgentGroup(agent: AgentTodos, runAgents?: AgentTodos[]): number {
     if (agent.status === 'running') return 0;
-    if (agent.todos.length > 0) return 1;
+    if (agent.todos.length > 0 || runAgents?.some(a => a.todos.length > 0)) return 1;
     return 2;
   }
 

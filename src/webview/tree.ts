@@ -10,6 +10,15 @@ export function isHistory(agent: AgentTodos): boolean {
   return !agent.isMain && agent.status !== 'running' && agent.todos.length === 0;
 }
 
+// Versão para nó da árvore: o nó de uma run do Workflow não tem lista própria
+// (todos: []), então só é histórico se terminou e nenhum descendente tem lista.
+export function isHistoryNode(node: AgentNode): boolean {
+  if (node.agent.workflow === undefined) return isHistory(node.agent);
+  if (node.agent.status === 'running') return false;
+  const hasList = (n: AgentNode): boolean => n.children.some(c => c.agent.todos.length > 0 || hasList(c));
+  return !hasList(node);
+}
+
 // Monta a floresta a partir da lista plana do snapshot. Regras:
 // - main agents viram raízes;
 // - filho vai para o parentAgentId quando esse agente está na lista;

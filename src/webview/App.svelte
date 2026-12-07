@@ -9,7 +9,7 @@
   import UsageGauges from './lib/UsageGauges.svelte';
   import PendingQuestions from './lib/PendingQuestions.svelte';
   import TaskToolsBanner from './lib/TaskToolsBanner.svelte';
-  import { buildTree, isHistory } from './tree';
+  import { buildTree, isHistoryNode } from './tree';
 
   let snapshot = $derived(todosStore.snapshot);
   // Alimenta o hint de lista defasada do main (condição cruza agentes).
@@ -59,7 +59,7 @@
       {/if}
       <div class="agents">
         {#each buildTree(snapshot.agents) as root (root.agent.agentId)}
-          <AgentTree node={root} usage={snapshot.usage} history={isHistory(root.agent)} {hasRunningSubAgent} {mainModel} />
+          <AgentTree node={root} usage={snapshot.usage} history={isHistoryNode(root)} {hasRunningSubAgent} {mainModel} />
         {/each}
       </div>
     {:else if snapshot.taskToolsOff}

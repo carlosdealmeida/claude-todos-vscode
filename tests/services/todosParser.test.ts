@@ -1719,6 +1719,41 @@ describe('TodosParser', () => {
       expect(neto.status).toBe('running');
     });
 
+    it('a result for an unknown agentId does not make done exceed total', () => {
+      writeMain();
+      writeWorkflowRun('s1', CWD, RUN, {
+        agents: [],
+        journal: [{ type: 'launched' }, '{oops', started(FAROL, 'farol'), resultLine('ffffffffffffffff0')],
+      });
+      const wf = byId(list(), RUN)!.workflow!;
+      expect(wf.done).toBeLessThanOrEqual(wf.total);
+      expect(wf).toEqual({ phase: 'Escrever', done: 0, total: 1 });
+    });
+
+    it('a finished run whose agent has todos sorts with the sub-agents that have a list', () => {
+      writeMain([agentToolUseDesc('toolu_A', 'Sem lista', 'p-a'), agentResult('toolu_A', 'sl000001')]);
+      writeSubAgent('s1', CWD, 'sl000001', 'p-a', null);
+      writeSubAgentMeta('s1', CWD, 'sl000001', { description: 'Sem lista', toolUseId: 'toolu_A', spawnDepth: 1 });
+      const runDir = writeWorkflowRun('s1', CWD, RUN, {
+        agents: [{
+          agentId: FAROL, meta: workflowMeta('farol'),
+          lines: [
+            { type: 'user', isSidechain: true, agentId: FAROL, message: { role: 'user', content: 'p-farol' } },
+            todoWriteEntry([{ content: 'x', activeForm: 'X', status: 'completed' }], { isSidechain: true }),
+          ],
+        }],
+        journal: [started(FAROL, 'farol'), resultLine(FAROL)],
+        runFile: RUN_FILE,
+      });
+      // A run é mais velha que o sub-agent sem lista: só o grupo a põe na frente.
+      const old = new Date(Date.now() - 3_600_000);
+      for (const f of fs.readdirSync(runDir)) fs.utimesSync(path.join(runDir, f), old, old);
+      const agents = list({ alive: false });
+      expect(byId(agents, FAROL)!.todos).toHaveLength(1);
+      expect(byId(agents, RUN)!.status).toBe('completed');
+      expect(agents.indexOf(byId(agents, RUN)!)).toBeLessThan(agents.indexOf(byId(agents, 'sl000001')!));
+    });
+
     describe('silence', () => {
       beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
       afterEach(() => { vi.useRealTimers(); });

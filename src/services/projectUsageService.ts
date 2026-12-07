@@ -87,7 +87,13 @@ export class ProjectUsageService {
         ...subFiles.map(sub => path.join(subDir, sub)),
         ...listWorkflowAgentFiles(subDir).map(w => w.filePath),
       ];
+      // Um agente em subagents/ e numa pasta de run conta uma vez (subagents/ vence,
+      // como na árvore): sem isso o dashboard soma o mesmo transcript duas vezes.
+      const countedAgents = new Set<string>();
       for (const subPath of subPaths) {
+        const agentId = path.basename(subPath, '.jsonl').replace(/^agent-/, '');
+        if (countedAgents.has(agentId)) continue;
+        countedAgents.add(agentId);
         addFile(subPath, false, () => readSubAgentMeta(subPath)?.agentType ?? 'subagent');
       }
     }
