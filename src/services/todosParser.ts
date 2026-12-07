@@ -411,7 +411,7 @@ export class TodosParser {
     for (const info of infos) {
       if (seen.has(info.agentId)) continue;
 
-      if (info.meta) {
+      if (info.meta?.toolUseId) {
         const entry = index.get(info.meta.toolUseId);
         if (entry?.dispatch.result === 'rejected') continue;
         const agent: AgentTodos = {

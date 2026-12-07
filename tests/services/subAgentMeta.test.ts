@@ -48,9 +48,28 @@ describe('readSubAgentMeta', () => {
     expect(readSubAgentMeta(jsonl)).toBeNull();
   });
 
-  it('returns null when toolUseId is missing or not a string', () => {
+  it('returns the meta without toolUseId when it is missing or not a string', () => {
     const jsonl = write('agent-abc123.jsonl', '');
-    write('agent-abc123.meta.json', JSON.stringify({ agentType: 'Explore', spawnDepth: 2 }));
+    write('agent-abc123.meta.json', JSON.stringify({ agentType: 'Explore', spawnDepth: 2, toolUseId: 7 }));
+    expect(readSubAgentMeta(jsonl)).toEqual({ agentType: 'Explore', spawnDepth: 2 });
+  });
+
+  it('reads the meta of a Workflow agent, which has no toolUseId', () => {
+    const jsonl = write('agent-aff.jsonl', '');
+    write('agent-aff.meta.json', JSON.stringify({
+      agentType: 'workflow-subagent', isBuiltIn: true, description: 'farol',
+      workflowPhase: 'Escrever', spawnDepth: 1, model: 'claude-haiku-5-5', inWorkflowRun: true,
+    }));
+    const meta = readSubAgentMeta(jsonl);
+    expect(meta).toEqual({
+      agentType: 'workflow-subagent', description: 'farol', workflowPhase: 'Escrever', spawnDepth: 1,
+    });
+    expect(meta).not.toHaveProperty('toolUseId');
+  });
+
+  it('returns null for JSON that is not an object', () => {
+    const jsonl = write('agent-abc123.jsonl', '');
+    write('agent-abc123.meta.json', '"texto"');
     expect(readSubAgentMeta(jsonl)).toBeNull();
   });
 
