@@ -1,4 +1,4 @@
-import type { Todo, TodoStatus, AgentUsage, PendingQuestion, BridgeStatus, SessionUsage, ContextUsage } from '../types';
+import type { AgentTodos, Todo, TodoStatus, AgentUsage, PendingQuestion, BridgeStatus, SessionUsage, ContextUsage } from '../types';
 import type { MessageKey } from '../i18n/messages';
 import type { Locale } from '../i18n/locale';
 
@@ -185,7 +185,32 @@ export function agentTotalTokens(byAgent: AgentUsage[] | undefined, agentId: str
   return total;
 }
 
-export type AgentTypeTone = 'explore' | 'plan' | 'general' | 'neutral';
+// Tokens de uma run do Workflow: soma dos filhos (a run em si nao tem usage).
+// null quando nenhum filho tem uso.
+export function runTokens(byAgent: AgentUsage[] | undefined, childIds: string[]): number | null {
+  let total = 0;
+  let any = false;
+  for (const id of childIds) {
+    const t = agentTotalTokens(byAgent, id);
+    if (t !== null) { total += t; any = true; }
+  }
+  return any ? total : null;
+}
+
+// Linha de progresso do no da run ("Escrever · 1/2 agentes"); null fora do Workflow.
+export function workflowProgress(agent: AgentTodos): {
+  key: 'agent.workflowProgress' | 'agent.workflowProgressNoPhase';
+  params: { phase?: string; done: number; total: number };
+} | null {
+  const w = agent.workflow;
+  if (!w) return null;
+  return {
+    key: w.phase ? 'agent.workflowProgress' : 'agent.workflowProgressNoPhase',
+    params: { phase: w.phase, done: w.done, total: w.total },
+  };
+}
+
+export type AgentTypeTone = 'explore' | 'plan' | 'general' | 'workflow' | 'neutral';
 
 // Tom visual do badge de tipo do agente: tipos conhecidos ganham cor própria,
 // custom caem no neutro. Case-insensitive (o harness usa "Explore"/"Plan").
@@ -194,10 +219,11 @@ export function agentTypeTone(agentType: string): AgentTypeTone {
   if (t === 'explore') return 'explore';
   if (t === 'plan') return 'plan';
   if (t.startsWith('general')) return 'general';
+  if (t === 'workflow') return 'workflow';
   return 'neutral';
 }
 
-export type AgentIconName = 'star' | 'search' | 'list' | 'bolt' | 'person';
+export type AgentIconName = 'star' | 'search' | 'list' | 'bolt' | 'flow' | 'person';
 
 // Icone do agente no centro do anel. Parte do mesmo tom do badge, para os dois
 // nunca discordarem sobre o tipo; o Main tem icone proprio.
@@ -207,6 +233,7 @@ export function agentIcon(agent: { isMain?: boolean; agentType?: string }): Agen
     case 'explore': return 'search';
     case 'plan': return 'list';
     case 'general': return 'bolt';
+    case 'workflow': return 'flow';
     case 'neutral': return 'person';
   }
 }

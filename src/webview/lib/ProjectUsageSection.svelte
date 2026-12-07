@@ -20,6 +20,7 @@
   function typeLabel(agentType: string): string {
     if (agentType === 'main') return todosStore.t('project.typeMain');
     if (agentType === 'subagent') return todosStore.t('project.typeUntyped');
+    if (agentType === 'workflow-subagent') return todosStore.t('project.typeWorkflow');
     return agentType;
   }
 

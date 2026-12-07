@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { transcriptPath, subAgentsDir, cwdCandidates } from '../../src/services/transcriptPaths';
+import { transcriptPath, subAgentsDir, agentFilePath, cwdCandidates } from '../../src/services/transcriptPaths';
 import { encodeCwdToProjectDir } from '../../src/services/projectDir';
 
 describe('cwdCandidates', () => {
@@ -58,6 +58,22 @@ describe('transcriptPaths', () => {
     const dir = path.join(claudeDir, 'projects', encodeCwdToProjectDir(CWD), 's1', 'subagents');
     fs.mkdirSync(dir, { recursive: true });
     expect(subAgentsDir(claudeDir, 's1', CWD)).toBe(dir);
+  });
+
+  it('agentFilePath finds the agent in subagents/ first, then in a workflow run', () => {
+    const sub = path.join(claudeDir, 'projects', encodeCwdToProjectDir(CWD), 's1', 'subagents');
+    const wf = path.join(sub, 'workflows', 'wf_a1');
+    fs.mkdirSync(wf, { recursive: true });
+    fs.writeFileSync(path.join(wf, 'agent-w1.jsonl'), '');
+    fs.writeFileSync(path.join(wf, 'agent-both.jsonl'), '');
+    fs.writeFileSync(path.join(sub, 'agent-both.jsonl'), '');
+    fs.writeFileSync(path.join(sub, 'agent-top.jsonl'), '');
+    expect(agentFilePath(claudeDir, 's1', CWD, 'top')).toBe(path.join(sub, 'agent-top.jsonl'));
+    expect(agentFilePath(claudeDir, 's1', CWD, 'w1')).toBe(path.join(wf, 'agent-w1.jsonl'));
+    expect(agentFilePath(claudeDir, 's1', CWD, 'both')).toBe(path.join(sub, 'agent-both.jsonl'));
+    expect(agentFilePath(claudeDir, 's1', CWD, 'nada')).toBeNull();
+    expect(agentFilePath(claudeDir, 's1', CWD, '../x')).toBeNull();
+    expect(agentFilePath(claudeDir, '../s', CWD, 'top')).toBeNull();
   });
 
   it('falls back to lowercase cwd dir on win32', () => {

@@ -3,7 +3,7 @@
   import type { AgentTodos } from '../../types';
   import TodoItem from './TodoItem.svelte';
   import Icon from './Icon.svelte';
-  import { summarizeTiming, formatDuration, completedTaskDurations, formatCompact, agentTypeTone, listStaleness, modelBadge, shortModel, activeBadgeKey } from '../format';
+  import { summarizeTiming, formatDuration, completedTaskDurations, formatCompact, agentTypeTone, workflowProgress, listStaleness, modelBadge, shortModel, activeBadgeKey } from '../format';
   import { clock } from '../clock.svelte';
   import { todosStore } from '../stores.svelte';
   import { motion } from '../motion.svelte';
@@ -17,6 +17,8 @@
   let expanded = $state(defaultExpanded);
 
   let mBadge = $derived(modelBadge(currentModel, mainModel, agent.isMain));
+
+  let progress = $derived(workflowProgress(agent));
 
   let stale = $derived(listStaleness(agent, hasRunningSubAgent, clock.now));
 
@@ -71,7 +73,9 @@
     <span class="chevron" class:open={expanded}><Icon name="chevron" size={12} /></span>
     {#if visualState !== 'idle'}<span class="dot" class:active={visualState === 'active'} class:done={visualState === 'done'}></span>{/if}
     <span class="title">{title}</span>
-    {#if agent.agentType}
+    {#if agent.workflowPhase}
+      <span class="type-badge tone-workflow" title={todosStore.t('agent.workflowPhaseTooltip', { phase: agent.workflowPhase })}>{agent.workflowPhase}</span>
+    {:else if agent.agentType}
       <span class="type-badge tone-{agentTypeTone(agent.agentType)}" title={todosStore.t('agent.typeTooltip', { type: agent.agentType })}>{agent.agentType}</span>
     {/if}
     {#if mBadge}
@@ -81,10 +85,16 @@
       <span class="tokens" title={todosStore.t('agent.tokensTooltip')}>{formatCompact(tokens)}</span>
     {/if}
     <span class="counts">
-      <span class="frac">{counts.completed}/{counts.total}</span>
+      {#if !agent.workflow}<span class="frac">{counts.completed}/{counts.total}</span>{/if}
       {#if counts.inProgress > 0}<span class="badge">{todosStore.t(activeBadgeKey(counts.inProgress), { count: counts.inProgress })}</span>{/if}
     </span>
   </button>
+
+  {#if progress}
+    <div class="stale progress">
+      <span>{todosStore.t(progress.key, progress.params)}</span>
+    </div>
+  {/if}
 
   {#if stale !== null}
     <div class="stale" title={todosStore.t('todos.staleListHint')}>
@@ -115,7 +125,7 @@
       {#each agent.todos as todo, i (i)}
         <TodoItem {todo} completedMs={durations[i]} sessionId={agent.sessionId} agentId={agent.agentId} />
       {/each}
-      {#if agent.todos.length === 0}
+      {#if agent.todos.length === 0 && !agent.workflow}
         <li class="empty">{todosStore.t('agent.noTodos')}</li>
       {/if}
     </ul>
@@ -201,6 +211,7 @@
   .tone-explore { --tone: var(--ct-tone-explore); }
   .tone-plan { --tone: var(--ct-tone-plan); }
   .tone-general { --tone: var(--ct-tone-general); }
+  .tone-workflow { --tone: var(--ct-tone-plan); }
   .tone-neutral { --tone: var(--ct-tone-neutral); }
   .model-badge {
     flex: none;
@@ -237,6 +248,7 @@
     color: var(--ct-muted);
     cursor: help;
   }
+  .stale.progress { font-style: normal; cursor: default; }
   .timing {
     display: flex;
     gap: var(--sp-2);

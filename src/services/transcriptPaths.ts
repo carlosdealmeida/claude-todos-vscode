@@ -26,6 +26,30 @@ export function transcriptPath(claudeDir: string, sessionId: string, cwd: string
   return null;
 }
 
+// Transcript de um agente: direto em subagents/ ou, nos agentes de Workflow, em
+// subagents/workflows/<runId>/.
+export function agentFilePath(claudeDir: string, sessionId: string, cwd: string, agentId: string): string | null {
+  if (!SAFE_SESSION_ID.test(agentId)) return null;
+  const dir = subAgentsDir(claudeDir, sessionId, cwd);
+  if (!dir) return null;
+  const name = `agent-${agentId}.jsonl`;
+  const direct = path.join(dir, name);
+  if (fs.existsSync(direct)) return direct;
+  const root = path.join(dir, 'workflows');
+  let runs: fs.Dirent[];
+  try {
+    runs = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const run of runs) {
+    if (!run.isDirectory()) continue;
+    const p = path.join(root, run.name, name);
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
 export function subAgentsDir(claudeDir: string, sessionId: string, cwd: string): string | null {
   if (!SAFE_SESSION_ID.test(sessionId)) return null;
   for (const candidate of cwdCandidates(cwd)) {

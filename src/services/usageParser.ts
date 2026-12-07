@@ -1,6 +1,5 @@
 import * as fs from 'fs';
-import * as path from 'path';
-import { transcriptPath, subAgentsDir } from './transcriptPaths';
+import { transcriptPath, agentFilePath } from './transcriptPaths';
 import { isApiRequestLine } from './transcriptRecords';
 import type { AgentUsage, CacheStats, ContextUsage, LimitCompaction, ModelUsage, SessionUsage } from '../types';
 
@@ -20,11 +19,28 @@ function supportsOneMillion(model: string): boolean {
   return /1m/i.test(model) || ONE_M_FAMILY.test(model);
 }
 
-// The context window for a model. 1M when the family supports it (opus/sonnet
-// gen 4+, haiku gen 5+, Fable, or an explicit 1m suffix) OR when the observed context already
-// exceeds 200k (proof of a larger window). Always elevates, never lowers.
-export function contextLimitFor(model: string, observedTokens = 0): number {
-  const base = supportsOneMillion(model) ? ONE_MILLION : DEFAULT_CONTEXT_LIMIT;
+// Ids que o Claude Code conhece como 200K: claude-3*, claude-2*, claude-instant e haiku 1–4.
+const KNOWN_200K = /claude-(?:3|2|instant)|haiku-[1-4](?!\d)/i;
+
+export interface ModelWindowOptions {
+  disable1M?: boolean;
+  maxContextTokens?: number;
+}
+
+// The context window for a model, as Claude Code (2.1.323+) resolves it. In order:
+// 1. CLAUDE_CODE_DISABLE_1M_CONTEXT (opts.disable1M) keeps 200K.
+// 2. Known 200K ids (claude-3/2/instant, haiku 1-4) are 200K.
+// 3. The 1M families (opus/sonnet gen 4+, haiku gen 5+, Fable, explicit 1m suffix) are 1M.
+// 4. Any other (unknown) id is 1M, except a `claude-*` id when CLAUDE_CODE_MAX_CONTEXT_TOKENS
+//    (opts.maxContextTokens, since 2.1.325) sets its window.
+// 5. Finally, an observed context above the base elevates to 1M (proof of a larger window).
+export function contextLimitFor(model: string, observedTokens = 0, opts: ModelWindowOptions = {}): number {
+  let base: number;
+  if (opts.disable1M) base = DEFAULT_CONTEXT_LIMIT;
+  else if (KNOWN_200K.test(model)) base = DEFAULT_CONTEXT_LIMIT;
+  else if (supportsOneMillion(model)) base = ONE_MILLION;
+  else if (opts.maxContextTokens !== undefined && /^claude-/i.test(model)) base = opts.maxContextTokens;
+  else base = ONE_MILLION;
   return observedTokens > base ? ONE_MILLION : base;
 }
 
@@ -186,7 +202,7 @@ export class UsageParser {
     for (const agent of agents) {
       const filePath = agent.isMain
         ? transcriptPath(this.claudeDir, sessionId, cwd)
-        : this.subAgentFile(sessionId, cwd, agent.agentId);
+        : agentFilePath(this.claudeDir, sessionId, cwd, agent.agentId);
       if (!filePath) continue;
 
       const { models, cache, lastModel, lastVersion, context: fileContext, limitCompaction } = readFileUsage(filePath, agent.isMain);
@@ -213,13 +229,6 @@ export class UsageParser {
       usage: { byModel: this.aggregate(byAgent), byAgent, context, cache },
       ...(mainCompaction !== undefined ? { mainCompaction } : {}),
     };
-  }
-
-  private subAgentFile(sessionId: string, cwd: string, agentId: string): string | null {
-    const dir = subAgentsDir(this.claudeDir, sessionId, cwd);
-    if (!dir) return null;
-    const file = path.join(dir, `agent-${agentId}.jsonl`);
-    return fs.existsSync(file) ? file : null;
   }
 
   // Aggregates per-agent models into session-wide totals per model, in

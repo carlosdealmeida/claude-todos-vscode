@@ -4,6 +4,7 @@ import { cwdCandidates } from './transcriptPaths';
 import { encodeCwdToProjectDir } from './projectDir';
 import { readFileUsage } from './usageParser';
 import { readSubAgentMeta } from './subAgentMeta';
+import { listWorkflowAgentFiles } from './workflowRuns';
 import { TranscriptActivity } from './transcriptActivity';
 import type { AgentTypeUsage, CacheStats, ModelUsage, ProjectUsage } from '../types';
 
@@ -82,8 +83,17 @@ export class ProjectUsageService {
       try {
         subFiles = fs.readdirSync(subDir).filter(f => f.startsWith('agent-') && f.endsWith('.jsonl'));
       } catch { /* sessão sem subagents */ }
-      for (const sub of subFiles) {
-        const subPath = path.join(subDir, sub);
+      const subPaths = [
+        ...subFiles.map(sub => path.join(subDir, sub)),
+        ...listWorkflowAgentFiles(subDir).map(w => w.filePath),
+      ];
+      // Um agente em subagents/ e numa pasta de run conta uma vez (subagents/ vence,
+      // como na árvore): sem isso o dashboard soma o mesmo transcript duas vezes.
+      const countedAgents = new Set<string>();
+      for (const subPath of subPaths) {
+        const agentId = path.basename(subPath, '.jsonl').replace(/^agent-/, '');
+        if (countedAgents.has(agentId)) continue;
+        countedAgents.add(agentId);
         addFile(subPath, false, () => readSubAgentMeta(subPath)?.agentType ?? 'subagent');
       }
     }

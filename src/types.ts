@@ -35,6 +35,10 @@ export interface AgentTodos {
   depth?: number;          // spawnDepth do meta.json (1 = disparado pelo main)
   todosUpdatedAt?: number; // epoch ms do último evento que mutou a lista (TodoWrite/
                            // TaskCreate/TaskUpdate); ausente se as linhas não têm timestamp
+  // Só no nó sintético de uma run do Workflow (agentId = runId): fase atual e
+  // agentes terminados / lançados.
+  workflow?: { phase?: string; done: number; total: number };
+  workflowPhase?: string;  // só nos agentes de uma run do Workflow: a fase deles
 }
 
 export interface ModelUsage {

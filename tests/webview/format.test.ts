@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { formatCompact, shortModel, modelBadge, contextLevel, cacheLevel, formatDuration, summarizeTiming, completedTaskDurations, agentTotalTokens, agentTypeTone, listStaleness, pendingSummary, limitLabelKey, formatResetTime, bridgeTextKey, statusGlyph, ringDash, agentIcon, usageHeadline, todoSegments, activeBadgeKey, contextCountLabel, contextTitle } from '../../src/webview/format';
-import type { Todo, TodoStatus, AgentUsage, PendingQuestion, ContextUsage } from '../../src/types';
+import { formatCompact, shortModel, modelBadge, contextLevel, cacheLevel, formatDuration, summarizeTiming, completedTaskDurations, agentTotalTokens, agentTypeTone, listStaleness, pendingSummary, limitLabelKey, formatResetTime, bridgeTextKey, statusGlyph, ringDash, agentIcon, usageHeadline, todoSegments, activeBadgeKey, contextCountLabel, contextTitle, workflowProgress, runTokens } from '../../src/webview/format';
+import type { AgentTodos, Todo, TodoStatus, AgentUsage, PendingQuestion, ContextUsage } from '../../src/types';
 import { createT } from '../../src/i18n/t';
 
 describe('contextCountLabel / contextTitle', () => {
@@ -464,5 +464,38 @@ describe('bridgeTextKey', () => {
     expect(bridgeTextKey('active')).toBe('usage.bridge.active');
     expect(bridgeTextKey('next-session')).toBe('usage.bridge.nextSession');
     expect(bridgeTextKey('silent')).toBe('usage.bridge.silent');
+  });
+});
+
+describe('Workflow: tom, icone, progresso e tokens da run', () => {
+  it('tom e icone do no da run', () => {
+    expect(agentTypeTone('workflow')).toBe('workflow');
+    expect(agentIcon({ isMain: false, agentType: 'workflow' })).toBe('flow');
+  });
+
+  const run = (workflow?: AgentTodos['workflow']) => ({ workflow }) as AgentTodos;
+  it('workflowProgress com fase', () => {
+    expect(workflowProgress(run({ phase: 'Escrever', done: 1, total: 2 }))).toEqual({
+      key: 'agent.workflowProgress', params: { phase: 'Escrever', done: 1, total: 2 },
+    });
+  });
+  it('workflowProgress sem fase', () => {
+    expect(workflowProgress(run({ done: 0, total: 3 }))).toEqual({
+      key: 'agent.workflowProgressNoPhase', params: { phase: undefined, done: 0, total: 3 },
+    });
+  });
+  it('workflowProgress e null sem workflow', () => {
+    expect(workflowProgress(run())).toBeNull();
+  });
+
+  const usage = (agentId: string, n: number): AgentUsage => ({ agentId, name: agentId, isMain: false, models: [{ model: 'claude-haiku-5-5', input: n, output: 0, cache: 0 }] });
+  it('runTokens soma os filhos com uso', () => {
+    expect(runTokens([usage('a', 100), usage('b', 50), usage('z', 9)], ['a', 'b'])).toBe(150);
+    expect(runTokens([usage('a', 100)], ['a', 'b'])).toBe(100);
+  });
+  it('runTokens e null sem uso dos filhos', () => {
+    expect(runTokens([usage('z', 9)], ['a', 'b'])).toBeNull();
+    expect(runTokens(undefined, ['a'])).toBeNull();
+    expect(runTokens([usage('a', 1)], [])).toBeNull();
   });
 });

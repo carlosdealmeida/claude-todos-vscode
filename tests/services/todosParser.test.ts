@@ -1422,6 +1422,361 @@ describe('TodosParser', () => {
       expect(agentOf('lg0001', false).status).toBe('completed');
     });
   });
+
+  // Formatos medidos no disco em 2026-12-06 (CLI 2.1.330 a 2.1.33x), spec
+  // docs/superpowers/specs/2026-12-06-agentes-de-workflow-e-modelo-desconhecido-design.md.
+  describe('Workflow runs', () => {
+    const RUN = 'wf_721693ca-83e';
+    const TASK = 'wmxu3poty';
+    const FAROL = 'aff583c71949ce23e';
+    const TREM = '0b1c2d3e4f5a6b7c8'; // ordena antes de FAROL: a ordem tem de vir do journal
+    const LAUNCH_TS = '2026-12-06T10:00:00Z';
+
+    interface WorkflowAgentFixture { agentId: string; meta?: object; lines?: object[] }
+
+    // Grava a run nos formatos medidos: agentes (transcript + meta) e journal em
+    // subagents/workflows/<runId>/; o arquivo do fim e o script em <sessão>/workflows/.
+    // Linhas do journal em string entram cruas (para linha quebrada).
+    function writeWorkflowRun(
+      sessionId: string,
+      cwd: string,
+      runId: string,
+      opts: { agents: WorkflowAgentFixture[]; journal?: (object | string)[]; runFile?: object; scriptName?: string },
+    ): string {
+      const sessionDir = path.join(claudeDir, 'projects', encodeCwdToProjectDir(cwd), sessionId);
+      const runDir = path.join(sessionDir, 'subagents', 'workflows', runId);
+      fs.mkdirSync(runDir, { recursive: true });
+      for (const a of opts.agents) {
+        const lines = a.lines ?? [
+          { type: 'user', isSidechain: true, agentId: a.agentId, message: { role: 'user', content: `p-${a.agentId}` } },
+        ];
+        fs.writeFileSync(path.join(runDir, `agent-${a.agentId}.jsonl`), lines.map(l => JSON.stringify(l)).join('\n'));
+        if (a.meta) fs.writeFileSync(path.join(runDir, `agent-${a.agentId}.meta.json`), JSON.stringify(a.meta));
+      }
+      if (opts.journal) {
+        fs.writeFileSync(path.join(runDir, 'journal.jsonl'),
+          opts.journal.map(l => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n') + '\n');
+      }
+      if (opts.runFile) {
+        fs.mkdirSync(path.join(sessionDir, 'workflows'), { recursive: true });
+        fs.writeFileSync(path.join(sessionDir, 'workflows', `${runId}.json`), JSON.stringify(opts.runFile));
+      }
+      if (opts.scriptName) {
+        const scripts = path.join(sessionDir, 'workflows', 'scripts');
+        fs.mkdirSync(scripts, { recursive: true });
+        fs.writeFileSync(path.join(scripts, `${opts.scriptName}-${runId}.js`), 'export default async () => {}');
+      }
+      return runDir;
+    }
+
+    const workflowMeta = (description: string, workflowPhase = 'Escrever'): object => ({
+      agentType: 'workflow-subagent', isBuiltIn: true, description, workflowPhase,
+      spawnDepth: 1, model: 'claude-haiku-5-5', inWorkflowRun: true,
+    });
+    const started = (agentId: string, label: string, phase = 'Escrever'): object =>
+      ({ type: 'started', key: `v2:${label}`, agentId, label, phase });
+    const resultLine = (agentId: string): object =>
+      ({ type: 'result', key: `v2:${agentId}`, agentId, result: 'texto longo do retorno do agente '.repeat(20) });
+
+    const workflowToolUse = (toolUseId: string): object => ({
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', id: toolUseId, name: 'Workflow', input: { script: 'export default async () => {}' } }] },
+    });
+    const workflowLaunched = (toolUseId: string, timestamp = LAUNCH_TS): object => ({
+      type: 'user', timestamp,
+      toolUseResult: { status: 'async_launched', taskId: TASK, taskType: 'local_workflow', workflowName: 'recon-duas-fases', runId: RUN },
+      message: { content: [{ tool_use_id: toolUseId, type: 'tool_result', content: `Workflow launched in background. Task ID: ${TASK}` }] },
+    });
+    const workflowRefused = (toolUseId: string): object => ({
+      type: 'user', timestamp: LAUNCH_TS,
+      toolUseResult: 'Error: Review dynamic workflow before running',
+      message: { content: [{ tool_use_id: toolUseId, type: 'tool_result', is_error: true, content: 'Error: Review dynamic workflow before running' }] },
+    });
+    const workflowNotification = (timestamp: string): object => ({
+      type: 'user', timestamp,
+      message: { role: 'user', content: `<task-notification>\n<task-id>${TASK}</task-id>\n<tool-use-id>toolu_W1</tool-use-id>\n<status>completed</status>\n<summary>Workflow "recon-duas-fases" finished</summary>\n</task-notification>` },
+    });
+    const RUN_FILE = {
+      runId: RUN, taskId: TASK, workflowName: 'recon-duas-fases', status: 'completed',
+      phases: [{ title: 'Escrever' }, { title: 'Resumir' }],
+    };
+
+    function writeMain(extra: object[] = []): void {
+      writeTranscript('s1', CWD, [
+        todoWriteEntry([{ content: 'main', activeForm: 'Main', status: 'in_progress' }]),
+        ...extra,
+      ]);
+    }
+
+    // Disparo no main e a run no meio: farol e trem começaram, trem já terminou.
+    function writeRunningRun(opts: { mainExtra?: object[]; launchTs?: string; runFile?: object } = {}): string {
+      writeMain([workflowToolUse('toolu_W1'), workflowLaunched('toolu_W1', opts.launchTs), ...(opts.mainExtra ?? [])]);
+      return writeWorkflowRun('s1', CWD, RUN, {
+        agents: [
+          { agentId: FAROL, meta: workflowMeta('farol') },
+          { agentId: TREM, meta: workflowMeta('trem') },
+        ],
+        journal: [{ type: 'launched' }, started(FAROL, 'farol'), started(TREM, 'trem'), resultLine(TREM)],
+        ...(opts.runFile ? { runFile: opts.runFile } : {}),
+      });
+    }
+
+    const list = (opts: { alive?: boolean; aliveSince?: number } = { alive: true }) =>
+      parser.listSessionDetail('s1', CWD, opts).agents;
+    const byId = (agents: ReturnType<typeof list>, id: string) => agents.find(a => a.agentId === id);
+
+    it('shows a running run with its agents under the main', () => {
+      writeRunningRun();
+      const agents = list();
+      const node = byId(agents, RUN)!;
+      expect(node).toBeDefined();
+      expect(node.name).toBe('recon-duas-fases');
+      expect(node.agentType).toBe('workflow');
+      expect(node.isMain).toBe(false);
+      expect(node.todos).toEqual([]);
+      expect(node.parentAgentId).toBe('s1');
+      expect(node.status).toBe('running');
+      expect(node.workflow).toEqual({ phase: 'Escrever', done: 1, total: 2 });
+
+      const farol = byId(agents, FAROL)!;
+      const trem = byId(agents, TREM)!;
+      expect(farol.status).toBe('running');
+      expect(trem.status).toBe('completed');
+      for (const a of [farol, trem]) {
+        expect(a.parentAgentId).toBe(RUN);
+        expect(a.workflowPhase).toBe('Escrever');
+        expect(a.agentType).toBe('workflow-subagent');
+        expect(a.depth).toBe(1);
+      }
+      expect(farol.name).toBe('farol');
+      expect(trem.name).toBe('trem');
+      expect(agents.indexOf(farol)).toBeLessThan(agents.indexOf(trem));
+      expect(agents.indexOf(node)).toBeLessThan(agents.indexOf(farol));
+    });
+
+    it('marks the run completed when the run file exists', () => {
+      writeRunningRun({ runFile: RUN_FILE });
+      const agents = list();
+      const node = byId(agents, RUN)!;
+      expect(node.status).toBe('completed');
+      expect(node.workflow?.phase).toBe('Resumir');
+      expect(byId(agents, FAROL)!.status).toBe('completed');
+    });
+
+    it('marks the run completed on the task notification', () => {
+      writeRunningRun({ mainExtra: [workflowNotification('2026-12-06T10:05:00Z')] });
+      const agents = list();
+      expect(byId(agents, RUN)!.status).toBe('completed');
+      expect(byId(agents, FAROL)!.status).toBe('completed');
+    });
+
+    // Review Focus 1
+    it('dead session: run and agents completed', () => {
+      writeRunningRun();
+      const agents = list({ alive: false });
+      expect(byId(agents, RUN)!.status).toBe('completed');
+      expect(byId(agents, FAROL)!.status).toBe('completed');
+      expect(byId(agents, TREM)!.status).toBe('completed');
+    });
+
+    // Review Focus 4
+    it('run launched before aliveSince is completed', () => {
+      writeRunningRun({ launchTs: '2026-12-06T10:00:00Z' });
+      const before = list({ alive: true, aliveSince: Date.parse('2026-12-06T11:00:00Z') });
+      expect(byId(before, RUN)!.status).toBe('completed');
+      expect(byId(before, FAROL)!.status).toBe('completed');
+      const after = list({ alive: true, aliveSince: Date.parse('2026-12-06T09:00:00Z') });
+      expect(byId(after, RUN)!.status).toBe('running');
+    });
+
+    // Review Focus 3
+    it('orphan run folder hangs under main with the script name', () => {
+      writeMain();
+      writeWorkflowRun('s1', CWD, RUN, {
+        agents: [{ agentId: FAROL, meta: workflowMeta('farol') }],
+        journal: [{ type: 'launched' }, started(FAROL, 'farol')],
+        scriptName: 'recon-duas-fases',
+      });
+      const node = byId(list(), RUN)!;
+      expect(node.name).toBe('recon-duas-fases');
+      expect(node.parentAgentId).toBeUndefined();
+    });
+
+    // Run órfã de um processo anterior: a do processo vivo grava o `launched` no
+    // journal ao começar, então tem mtime >= aliveSince.
+    it('orphan run older than aliveSince is completed', () => {
+      writeMain();
+      const runDir = writeWorkflowRun('s1', CWD, RUN, {
+        agents: [{ agentId: FAROL, meta: workflowMeta('farol') }],
+        journal: [{ type: 'launched' }, started(FAROL, 'farol')],
+      });
+      const now = Date.now();
+      const aliveSince = now - 10 * 60_000;
+      expect(byId(list({ alive: true, aliveSince }), RUN)!.status).toBe('running');
+      const t = new Date(now - 20 * 60_000); // antes do aliveSince, mas sem passar do silêncio
+      for (const f of fs.readdirSync(runDir)) fs.utimesSync(path.join(runDir, f), t, t);
+      const agents = list({ alive: true, aliveSince });
+      expect(byId(agents, RUN)!.status).toBe('completed');
+      expect(byId(agents, FAROL)!.status).toBe('completed');
+    });
+
+    it('a run launched by a sub-agent hangs under it (text-only tool_result)', () => {
+      writeMain([agentToolUseDesc('toolu_P', 'Pai', 'p-pai')]);
+      const subDir = path.join(claudeDir, 'projects', encodeCwdToProjectDir(CWD), 's1', 'subagents');
+      const lines = [
+        { type: 'user', isSidechain: true, agentId: 'pai0001', message: { role: 'user', content: 'p-pai' } },
+        { type: 'assistant', isSidechain: true, agentId: 'pai0001', ...workflowToolUse('toolu_W1') },
+        // transcript de sub-agent: sem toolUseResult, só o texto
+        { type: 'user', isSidechain: true, agentId: 'pai0001', timestamp: LAUNCH_TS,
+          message: { content: [{ tool_use_id: 'toolu_W1', type: 'tool_result', content: [{ type: 'text',
+            text: `Workflow launched in background. Task ID: ${TASK}\nTranscript dir: ${path.join(subDir, 'workflows', RUN)}\n` }] }] } },
+      ];
+      writeWorkflowRun('s1', CWD, RUN, {
+        agents: [{ agentId: FAROL, meta: workflowMeta('farol') }],
+        journal: [{ type: 'launched' }, started(FAROL, 'farol')],
+      });
+      fs.writeFileSync(path.join(subDir, 'agent-pai0001.jsonl'), lines.map(l => JSON.stringify(l)).join('\n'));
+      writeSubAgentMeta('s1', CWD, 'pai0001', { description: 'Pai', toolUseId: 'toolu_P', spawnDepth: 1 });
+
+      const node = byId(list(), RUN)!;
+      expect(node.parentAgentId).toBe('pai0001');
+      // a regra do aliveSince passa a valer pelo disparo
+      expect(byId(list({ alive: true, aliveSince: Date.parse('2026-12-06T11:00:00Z') }), RUN)!.status).toBe('completed');
+    });
+
+    // Review Focus 2
+    it('tolerates a missing journal and a broken line', () => {
+      writeMain();
+      writeWorkflowRun('s1', CWD, RUN, { agents: [{ agentId: FAROL, meta: workflowMeta('farol') }] });
+      const noJournal = list();
+      expect(byId(noJournal, FAROL)!.name).toBe('farol');
+      expect(byId(noJournal, RUN)!.workflow).toEqual({ done: 0, total: 1 });
+
+      const other = 'wf_0000aaaa-111';
+      writeWorkflowRun('s1', CWD, other, {
+        agents: [{ agentId: 'c0ffee0000000001' }], // sem meta: nome e fase vêm do journal
+        journal: [{ type: 'launched' }, '{oops', started('c0ffee0000000001', 'sem-meta', 'Resumir')],
+      });
+      let agents: ReturnType<typeof list> = [];
+      expect(() => { agents = list(); }).not.toThrow();
+      const semMeta = byId(agents, 'c0ffee0000000001')!;
+      expect(semMeta.name).toBe('sem-meta');
+      expect(semMeta.workflowPhase).toBe('Resumir');
+      expect(semMeta.parentAgentId).toBe(other);
+      expect(byId(agents, other)!.name).toBe(other);
+    });
+
+    it('same agentId in subagents and workflow folder appears once', () => {
+      writeMain([agentToolUseDesc('toolu_A', 'Investigar', 'p-a'), agentResult('toolu_A', FAROL)]);
+      writeSubAgent('s1', CWD, FAROL, 'p-a', null);
+      writeSubAgentMeta('s1', CWD, FAROL, { agentType: 'general-purpose', description: 'Investigar', toolUseId: 'toolu_A', spawnDepth: 1 });
+      writeWorkflowRun('s1', CWD, RUN, {
+        agents: [{ agentId: FAROL, meta: workflowMeta('farol') }],
+        journal: [started(FAROL, 'farol')],
+      });
+      const agents = list();
+      const copies = agents.filter(a => a.agentId === FAROL);
+      expect(copies).toHaveLength(1);
+      expect(copies[0].parentAgentId).toBe('s1');
+      expect(copies[0].name).toBe('Investigar');
+    });
+
+    it('refused Workflow dispatch adds nothing', () => {
+      writeMain([workflowToolUse('toolu_W1'), workflowRefused('toolu_W1')]);
+      fs.mkdirSync(path.join(claudeDir, 'projects', encodeCwdToProjectDir(CWD), 's1', 'subagents'), { recursive: true });
+      const agents = list();
+      expect(agents.map(a => a.agentId)).toEqual(['s1']);
+    });
+
+    it('a run folder needs an agent file or a started line', () => {
+      writeMain();
+      writeWorkflowRun('s1', CWD, RUN, { agents: [], journal: [{ type: 'launched' }] });
+      expect(list().map(a => a.agentId)).toEqual(['s1']);
+
+      writeWorkflowRun('s1', CWD, RUN, { agents: [], journal: [{ type: 'launched' }, started(FAROL, 'farol')] });
+      const agents = list();
+      expect(agents.map(a => a.agentId)).toEqual(['s1', RUN]);
+      expect(byId(agents, RUN)!.workflow).toEqual({ phase: 'Escrever', done: 0, total: 1 });
+    });
+
+    it('an Agent dispatched by a workflow agent hangs under it', () => {
+      writeMain([workflowToolUse('toolu_W1'), workflowLaunched('toolu_W1')]);
+      writeWorkflowRun('s1', CWD, RUN, {
+        agents: [{
+          agentId: FAROL, meta: workflowMeta('farol'),
+          lines: [
+            { type: 'user', isSidechain: true, agentId: FAROL, message: { role: 'user', content: 'p-farol' } },
+            { type: 'assistant', isSidechain: true, agentId: FAROL,
+              message: { content: [{ type: 'tool_use', name: 'Agent', id: 'toolu_N', input: { description: 'Neto', prompt: 'p-neto' } }] } },
+          ],
+        }],
+        journal: [started(FAROL, 'farol')],
+      });
+      writeSubAgent('s1', CWD, 'neto0001', 'p-neto', null);
+      writeSubAgentMeta('s1', CWD, 'neto0001', { description: 'Neto', toolUseId: 'toolu_N', spawnDepth: 2 });
+      const neto = byId(list(), 'neto0001')!;
+      expect(neto.parentAgentId).toBe(FAROL);
+      expect(neto.status).toBe('running');
+    });
+
+    it('a result for an unknown agentId does not make done exceed total', () => {
+      writeMain();
+      writeWorkflowRun('s1', CWD, RUN, {
+        agents: [],
+        journal: [{ type: 'launched' }, '{oops', started(FAROL, 'farol'), resultLine('ffffffffffffffff0')],
+      });
+      const wf = byId(list(), RUN)!.workflow!;
+      expect(wf.done).toBeLessThanOrEqual(wf.total);
+      expect(wf).toEqual({ phase: 'Escrever', done: 0, total: 1 });
+    });
+
+    it('a finished run whose agent has todos sorts with the sub-agents that have a list', () => {
+      writeMain([agentToolUseDesc('toolu_A', 'Sem lista', 'p-a'), agentResult('toolu_A', 'sl000001')]);
+      writeSubAgent('s1', CWD, 'sl000001', 'p-a', null);
+      writeSubAgentMeta('s1', CWD, 'sl000001', { description: 'Sem lista', toolUseId: 'toolu_A', spawnDepth: 1 });
+      const runDir = writeWorkflowRun('s1', CWD, RUN, {
+        agents: [{
+          agentId: FAROL, meta: workflowMeta('farol'),
+          lines: [
+            { type: 'user', isSidechain: true, agentId: FAROL, message: { role: 'user', content: 'p-farol' } },
+            todoWriteEntry([{ content: 'x', activeForm: 'X', status: 'completed' }], { isSidechain: true }),
+          ],
+        }],
+        journal: [started(FAROL, 'farol'), resultLine(FAROL)],
+        runFile: RUN_FILE,
+      });
+      // A run é mais velha que o sub-agent sem lista: só o grupo a põe na frente.
+      const old = new Date(Date.now() - 3_600_000);
+      for (const f of fs.readdirSync(runDir)) fs.utimesSync(path.join(runDir, f), old, old);
+      const agents = list({ alive: false });
+      expect(byId(agents, FAROL)!.todos).toHaveLength(1);
+      expect(byId(agents, RUN)!.status).toBe('completed');
+      expect(agents.indexOf(byId(agents, RUN)!)).toBeLessThan(agents.indexOf(byId(agents, 'sl000001')!));
+    });
+
+    describe('silence', () => {
+      beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+      afterEach(() => { vi.useRealTimers(); });
+
+      it('silent run past 30 min is completed', () => {
+        const now = Date.parse('2026-12-06T12:00:00Z');
+        vi.setSystemTime(now);
+        const runDir = writeRunningRun({ launchTs: '2026-12-06T11:00:00Z' });
+        // O nó olha o maior mtime entre o journal e os agentes da run.
+        const quietFor = (min: number): void => {
+          const t = new Date(now - min * 60_000);
+          for (const f of fs.readdirSync(runDir)) fs.utimesSync(path.join(runDir, f), t, t);
+        };
+        quietFor(20);
+        expect(byId(list(), RUN)!.status).toBe('running');
+        expect(byId(list(), RUN)!.updatedAt).toBe(now - 20 * 60_000);
+        quietFor(31);
+        const agents = list();
+        expect(byId(agents, RUN)!.status).toBe('completed');
+        expect(byId(agents, FAROL)!.status).toBe('completed');
+      });
+    });
+  });
 });
 
 describe('detectAwaitingInput', () => {

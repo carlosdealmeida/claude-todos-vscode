@@ -89,6 +89,31 @@ describe('ProjectUsageService', () => {
     expect(usage.cache).toEqual({ input: 130, read: 70, creation: 0 });
   });
 
+  it('soma os agentes de Workflow com o tipo do meta', () => {
+    writeSession('s1', [assistant('claude-opus-4-8', { input: 100, output: 10 })], NOW - 1000);
+    const runDir = path.join(projDir(), 's1', 'subagents', 'workflows', 'wf_a1');
+    fs.mkdirSync(runDir, { recursive: true });
+    fs.writeFileSync(path.join(runDir, 'agent-aff1.jsonl'),
+      JSON.stringify(assistant('claude-haiku-5-5', { input: 30, output: 3, cacheRead: 70 }, true)));
+    fs.writeFileSync(path.join(runDir, 'agent-aff1.meta.json'),
+      JSON.stringify({ agentType: 'workflow-subagent', isBuiltIn: true, description: 'farol', inWorkflowRun: true }));
+    const usage = service.usageForProject(CWD, SINCE);
+    expect(usage.byAgentType).toContainEqual({ agentType: 'workflow-subagent', input: 30, output: 3, cache: 70 });
+    expect(usage.cache).toEqual({ input: 130, read: 70, creation: 0 });
+  });
+
+  it('o mesmo agente em subagents/ e na pasta da run conta uma vez', () => {
+    writeSession('s1', [assistant('claude-opus-4-8', { input: 100, output: 10 })], NOW - 1000);
+    const line = assistant('claude-haiku-5-5', { input: 30, output: 3, cacheRead: 70 }, true);
+    writeSubAgent('s1', 'aff1', [line]);
+    const runDir = path.join(projDir(), 's1', 'subagents', 'workflows', 'wf_a1');
+    fs.mkdirSync(runDir, { recursive: true });
+    fs.writeFileSync(path.join(runDir, 'agent-aff1.jsonl'), JSON.stringify(line));
+    const usage = service.usageForProject(CWD, SINCE);
+    expect(usage.byModel).toContainEqual({ model: 'claude-haiku-5-5', input: 30, output: 3, cache: 70 });
+    expect(usage.cache).toEqual({ input: 130, read: 70, creation: 0 });
+  });
+
   it('a corrupted transcript contributes zero without breaking the aggregate', () => {
     fs.mkdirSync(projDir(), { recursive: true });
     const bad = path.join(projDir(), 'bad.jsonl');

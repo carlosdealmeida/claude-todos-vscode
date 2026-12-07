@@ -67,6 +67,19 @@ describe('UsageParser', () => {
     expect(usage.byAgent[0].currentVersion).toBeUndefined();
   });
 
+  it('soma os tokens de um agente de Workflow e ignora o nó da run (sem arquivo)', () => {
+    const dir = path.join(claudeDir, 'projects', encodeCwdToProjectDir(CWD), SID, 'subagents', 'workflows', 'wf_a1');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'agent-aff583c71949ce23e.jsonl'),
+      JSON.stringify(assistant('claude-haiku-5-5', { input: 40, output: 4 })));
+    const usage = parser.usageForSession(SID, CWD, [
+      { agentId: 'wf_a1', name: 'recon', isMain: false },
+      { agentId: 'aff583c71949ce23e', name: 'farol', isMain: false },
+    ]);
+    expect(usage.byAgent.map(a => a.agentId)).toEqual(['aff583c71949ce23e']);
+    expect(usage.byAgent[0].models).toEqual([{ model: 'claude-haiku-5-5', input: 40, output: 4, cache: 0 }]);
+  });
+
   it('returns empty usage when nothing exists', () => {
     const usage = parser.usageForSession(SID, CWD, []);
     expect(usage.byModel).toEqual([]);
@@ -415,6 +428,37 @@ describe('contextLimitFor', () => {
     expect(contextLimitFor('claude-haiku-4-5', 250_000)).toBe(1_000_000);
     expect(contextLimitFor('claude-haiku-4-5', 50_000)).toBe(200_000);
     expect(contextLimitFor('totally-unknown', 300_000)).toBe(1_000_000);
+  });
+  it('trata modelo desconhecido como 1M, como o Claude Code', () => {
+    expect(contextLimitFor('arn:aws:bedrock:us-east-1:123:application-inference-profile/abc')).toBe(1_000_000);
+    expect(contextLimitFor('gpt-4o')).toBe(1_000_000);
+    expect(contextLimitFor('totally-unknown')).toBe(1_000_000);
+    expect(contextLimitFor('claude-nova-9')).toBe(1_000_000);
+  });
+  it('maxContextTokens vale só para claude-* desconhecido; disable1M volta para 200K', () => {
+    expect(contextLimitFor('claude-nova-9', 0, { maxContextTokens: 500_000 })).toBe(500_000);
+    expect(contextLimitFor('gpt-4o', 0, { maxContextTokens: 500_000 })).toBe(1_000_000);
+    expect(contextLimitFor('claude-opus-4-8', 0, { maxContextTokens: 500_000 })).toBe(1_000_000);
+    expect(contextLimitFor('claude-nova-9', 0, { disable1M: true })).toBe(200_000);
+    expect(contextLimitFor('claude-nova-9', 0, { disable1M: true, maxContextTokens: 500_000 })).toBe(200_000);
+    expect(contextLimitFor('claude-opus-4-8', 0, { disable1M: true })).toBe(200_000);
+    expect(contextLimitFor('claude-nova-9', 600_000, { maxContextTokens: 500_000 })).toBe(1_000_000);
+  });
+});
+
+describe('readFileUsage — <synthetic> depois da última real', () => {
+  it('não muda o modelo nem o limite do contexto', () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-synth-'));
+    try {
+      const p = path.join(d, 's.jsonl');
+      const line = (model: string) => JSON.stringify({ type: 'assistant', message: { model, usage: { input_tokens: 10, output_tokens: 1 } } });
+      fs.writeFileSync(p, [line('claude-haiku-4-5'), line('<synthetic>')].join('\n'));
+      const r = readFileUsage(p, false);
+      expect(r.lastModel).toBe('claude-haiku-4-5');
+      expect(r.context?.limit).toBe(200_000);
+    } finally {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
   });
 });
 
