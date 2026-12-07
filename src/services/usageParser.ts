@@ -1,6 +1,5 @@
 import * as fs from 'fs';
-import * as path from 'path';
-import { transcriptPath, subAgentsDir } from './transcriptPaths';
+import { transcriptPath, agentFilePath } from './transcriptPaths';
 import { isApiRequestLine } from './transcriptRecords';
 import type { AgentUsage, CacheStats, ContextUsage, LimitCompaction, ModelUsage, SessionUsage } from '../types';
 
@@ -186,7 +185,7 @@ export class UsageParser {
     for (const agent of agents) {
       const filePath = agent.isMain
         ? transcriptPath(this.claudeDir, sessionId, cwd)
-        : this.subAgentFile(sessionId, cwd, agent.agentId);
+        : agentFilePath(this.claudeDir, sessionId, cwd, agent.agentId);
       if (!filePath) continue;
 
       const { models, cache, lastModel, lastVersion, context: fileContext, limitCompaction } = readFileUsage(filePath, agent.isMain);
@@ -213,13 +212,6 @@ export class UsageParser {
       usage: { byModel: this.aggregate(byAgent), byAgent, context, cache },
       ...(mainCompaction !== undefined ? { mainCompaction } : {}),
     };
-  }
-
-  private subAgentFile(sessionId: string, cwd: string, agentId: string): string | null {
-    const dir = subAgentsDir(this.claudeDir, sessionId, cwd);
-    if (!dir) return null;
-    const file = path.join(dir, `agent-${agentId}.jsonl`);
-    return fs.existsSync(file) ? file : null;
   }
 
   // Aggregates per-agent models into session-wide totals per model, in

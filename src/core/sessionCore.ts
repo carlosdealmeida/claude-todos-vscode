@@ -1,4 +1,3 @@
-import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { BridgeFile } from '../services/bridgeFile';
@@ -9,7 +8,7 @@ import { UsageParser } from '../services/usageParser';
 import { ProjectUsageService } from '../services/projectUsageService';
 import { TodosWatcher } from '../services/todosWatcher';
 import { SessionNotifier, type NotificationKind } from '../services/sessionNotifier';
-import { transcriptPath, subAgentsDir, SAFE_SESSION_ID } from '../services/transcriptPaths';
+import { transcriptPath, agentFilePath, SAFE_SESSION_ID } from '../services/transcriptPaths';
 import { HookInstaller, DEFAULT_HOOK_EVENTS } from '../services/hookInstaller';
 import { readLiveSessions } from '../services/liveSessions';
 import { SessionNames } from '../services/sessionNames';
@@ -154,11 +153,7 @@ export class SessionCore {
     if (agentId === sessionId) {
       filePath = transcriptPath(this.claudeDir, sessionId, cwd);
     } else {
-      const dir = subAgentsDir(this.claudeDir, sessionId, cwd);
-      if (dir) {
-        const candidate = path.join(dir, `agent-${agentId}.jsonl`);
-        if (fs.existsSync(candidate)) filePath = candidate;
-      }
+      filePath = agentFilePath(this.claudeDir, sessionId, cwd, agentId);
     }
     if (!filePath) return null;
     return { filePath, line: Math.max(0, Math.floor(line)) };

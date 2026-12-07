@@ -67,6 +67,19 @@ describe('UsageParser', () => {
     expect(usage.byAgent[0].currentVersion).toBeUndefined();
   });
 
+  it('soma os tokens de um agente de Workflow e ignora o nó da run (sem arquivo)', () => {
+    const dir = path.join(claudeDir, 'projects', encodeCwdToProjectDir(CWD), SID, 'subagents', 'workflows', 'wf_a1');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'agent-aff583c71949ce23e.jsonl'),
+      JSON.stringify(assistant('claude-haiku-5-5', { input: 40, output: 4 })));
+    const usage = parser.usageForSession(SID, CWD, [
+      { agentId: 'wf_a1', name: 'recon', isMain: false },
+      { agentId: 'aff583c71949ce23e', name: 'farol', isMain: false },
+    ]);
+    expect(usage.byAgent.map(a => a.agentId)).toEqual(['aff583c71949ce23e']);
+    expect(usage.byAgent[0].models).toEqual([{ model: 'claude-haiku-5-5', input: 40, output: 4, cache: 0 }]);
+  });
+
   it('returns empty usage when nothing exists', () => {
     const usage = parser.usageForSession(SID, CWD, []);
     expect(usage.byModel).toEqual([]);

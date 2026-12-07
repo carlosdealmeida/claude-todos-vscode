@@ -71,6 +71,16 @@ describe('SessionCore', () => {
     expect(src?.line).toBe(3);
   });
 
+  it('resolveTodoSource acha o transcript de um agente de Workflow', () => {
+    writeSession();
+    const dir = path.join(claudeDir, 'projects', encodeCwdToProjectDir(CWD), SID, 'subagents', 'workflows', 'wf_a1');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'agent-aff583c71949ce23e.jsonl'), '{}');
+    const src = make().resolveTodoSource(SID, 'aff583c71949ce23e', 3);
+    expect(src?.filePath).toBe(path.join(dir, 'agent-aff583c71949ce23e.jsonl'));
+    expect(src?.line).toBe(3);
+  });
+
   it('rejects an unsafe agentId in resolveTodoSource', () => {
     writeSession();
     expect(make().resolveTodoSource(SID, '../evil', 0)).toBeNull();
