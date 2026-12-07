@@ -1602,6 +1602,48 @@ describe('TodosParser', () => {
       expect(node.parentAgentId).toBeUndefined();
     });
 
+    // Run órfã de um processo anterior: a do processo vivo grava o `launched` no
+    // journal ao começar, então tem mtime >= aliveSince.
+    it('orphan run older than aliveSince is completed', () => {
+      writeMain();
+      const runDir = writeWorkflowRun('s1', CWD, RUN, {
+        agents: [{ agentId: FAROL, meta: workflowMeta('farol') }],
+        journal: [{ type: 'launched' }, started(FAROL, 'farol')],
+      });
+      const now = Date.now();
+      const aliveSince = now - 10 * 60_000;
+      expect(byId(list({ alive: true, aliveSince }), RUN)!.status).toBe('running');
+      const t = new Date(now - 20 * 60_000); // antes do aliveSince, mas sem passar do silêncio
+      for (const f of fs.readdirSync(runDir)) fs.utimesSync(path.join(runDir, f), t, t);
+      const agents = list({ alive: true, aliveSince });
+      expect(byId(agents, RUN)!.status).toBe('completed');
+      expect(byId(agents, FAROL)!.status).toBe('completed');
+    });
+
+    it('a run launched by a sub-agent hangs under it (text-only tool_result)', () => {
+      writeMain([agentToolUseDesc('toolu_P', 'Pai', 'p-pai')]);
+      const subDir = path.join(claudeDir, 'projects', encodeCwdToProjectDir(CWD), 's1', 'subagents');
+      const lines = [
+        { type: 'user', isSidechain: true, agentId: 'pai0001', message: { role: 'user', content: 'p-pai' } },
+        { type: 'assistant', isSidechain: true, agentId: 'pai0001', ...workflowToolUse('toolu_W1') },
+        // transcript de sub-agent: sem toolUseResult, só o texto
+        { type: 'user', isSidechain: true, agentId: 'pai0001', timestamp: LAUNCH_TS,
+          message: { content: [{ tool_use_id: 'toolu_W1', type: 'tool_result', content: [{ type: 'text',
+            text: `Workflow launched in background. Task ID: ${TASK}\nTranscript dir: ${path.join(subDir, 'workflows', RUN)}\n` }] }] } },
+      ];
+      writeWorkflowRun('s1', CWD, RUN, {
+        agents: [{ agentId: FAROL, meta: workflowMeta('farol') }],
+        journal: [{ type: 'launched' }, started(FAROL, 'farol')],
+      });
+      fs.writeFileSync(path.join(subDir, 'agent-pai0001.jsonl'), lines.map(l => JSON.stringify(l)).join('\n'));
+      writeSubAgentMeta('s1', CWD, 'pai0001', { description: 'Pai', toolUseId: 'toolu_P', spawnDepth: 1 });
+
+      const node = byId(list(), RUN)!;
+      expect(node.parentAgentId).toBe('pai0001');
+      // a regra do aliveSince passa a valer pelo disparo
+      expect(byId(list({ alive: true, aliveSince: Date.parse('2026-12-06T11:00:00Z') }), RUN)!.status).toBe('completed');
+    });
+
     // Review Focus 2
     it('tolerates a missing journal and a broken line', () => {
       writeMain();

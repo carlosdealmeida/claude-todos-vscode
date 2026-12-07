@@ -137,8 +137,45 @@ export interface WorkflowDispatch {
   at: number; // epoch ms do record do resultado; 0 sem timestamp
 }
 
+// Texto do tool_result de um Workflow aceito. Só o transcript principal recebe o
+// toolUseResult; nos de sub-agent o dado vem apenas neste texto.
+const LAUNCH_TEXT = 'Workflow launched in background.';
+const TEXT_TASK_ID = /Task ID: (\S+)/;
+const TEXT_DIR = /^Transcript dir: (.+)$/m;
+
 // Pré-filtro, como o MARKERS do agentLifecycle: só estas linhas passam pelo JSON.parse.
-const MARKERS = ['"Workflow"', 'local_workflow'];
+const MARKERS = ['"Workflow"', 'local_workflow', LAUNCH_TEXT];
+
+type Launch = Omit<WorkflowDispatch, 'toolUseId' | 'at'>;
+
+// O que o toolUseResult enriquecido diz do lançamento; null se não é um aceito.
+function launchFromResult(result: object): Launch | null {
+  const { status, runId, taskId, workflowName } = result as Record<string, unknown>;
+  if (status !== 'async_launched' || typeof runId !== 'string') return null;
+  const out: Launch = { runId };
+  if (typeof taskId === 'string') out.taskId = taskId;
+  if (typeof workflowName === 'string') out.workflowName = workflowName;
+  return out;
+}
+
+// O mesmo, lido do texto do tool_result: taskId do "Task ID:" e runId da última
+// parte do "Transcript dir:" (a pasta wf_* da run).
+function launchFromText(block: { content?: unknown; is_error?: unknown }): Launch | null {
+  if (block.is_error === true) return null;
+  const c = block.content;
+  const text = typeof c === 'string' ? c
+    : Array.isArray(c) ? c.map(x => (x !== null && typeof x === 'object' && typeof (x as { text?: unknown }).text === 'string'
+      ? (x as { text: string }).text : '')).join('\n')
+    : '';
+  if (!text.trimStart().startsWith(LAUNCH_TEXT)) return null;
+  const dir = TEXT_DIR.exec(text)?.[1].trim();
+  const runId = dir?.split(/[\\/]/).filter(Boolean).pop();
+  if (!runId || !runId.startsWith('wf_') || !SAFE_SESSION_ID.test(runId)) return null;
+  const out: Launch = { runId };
+  const taskId = TEXT_TASK_ID.exec(text)?.[1];
+  if (taskId) out.taskId = taskId;
+  return out;
+}
 
 export function collectWorkflowDispatches(lines: string[]): Map<string, WorkflowDispatch> {
   const out = new Map<string, WorkflowDispatch>();
@@ -161,18 +198,18 @@ export function collectWorkflowDispatches(lines: string[]): Map<string, Workflow
     }
     if (entry.type !== 'user') continue;
     const result = entry.toolUseResult;
-    if (result === null || typeof result !== 'object') continue;
-    const { status, runId, taskId, workflowName } = result as Record<string, unknown>;
-    if (status !== 'async_launched' || typeof runId !== 'string') continue;
+    // Com o toolUseResult em objeto (transcript principal), só ele vale; sem ele, o texto.
+    const enriched = result !== null && typeof result === 'object';
+    const fromResult = enriched ? launchFromResult(result) : null;
+    if (enriched && !fromResult) continue;
     for (const b of content) {
-      const block = b as { type?: unknown; tool_use_id?: unknown } | null;
+      const block = b as { type?: unknown; tool_use_id?: unknown; content?: unknown; is_error?: unknown } | null;
       if (!block || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue;
       if (!workflowUses.has(block.tool_use_id)) continue;
+      const launch = fromResult ?? launchFromText(block);
+      if (!launch) continue;
       const ms = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : 0;
-      const d: WorkflowDispatch = { toolUseId: block.tool_use_id, runId, at: Number.isFinite(ms) ? ms : 0 };
-      if (typeof taskId === 'string') d.taskId = taskId;
-      if (typeof workflowName === 'string') d.workflowName = workflowName;
-      out.set(runId, d);
+      out.set(launch.runId, { toolUseId: block.tool_use_id, ...launch, at: Number.isFinite(ms) ? ms : 0 });
       break;
     }
   }

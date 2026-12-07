@@ -559,11 +559,14 @@ export class TodosParser {
       const updatedAt = Math.max(journal.mtimeMs, ...members.map(m => m.updatedAt));
       // O disparo é sempre em background: o tool_result imediato não é fim. Sem
       // fim no disco nem notificação, a run só roda com a sessão viva, lançada
-      // pelo processo vivo e sem passar do silêncio do agente em espera.
+      // pelo processo vivo e sem passar do silêncio do agente em espera. Sem
+      // disparo achado, o journal decide: a run do processo vivo grava o
+      // `launched` ao começar, então tem mtime a partir do aliveSince.
+      const launchedAt = dispatch !== undefined ? dispatch.at : updatedAt;
       const completed = runFile !== null
         || (dispatch?.taskId !== undefined && ctx.lifecycle.get(dispatch.taskId)?.state === 'stopped')
         || !ctx.sessionAlive
-        || (dispatch !== undefined && ctx.aliveSince !== undefined && dispatch.at < ctx.aliveSince)
+        || (ctx.aliveSince !== undefined && launchedAt < ctx.aliveSince)
         || Date.now() - updatedAt > WAITING_SILENCE_MS;
 
       const lastStarted = journal.started.length > 0 ? journal.started[journal.started.length - 1] : undefined;

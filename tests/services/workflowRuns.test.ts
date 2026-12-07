@@ -155,5 +155,45 @@ describe('workflowRuns', () => {
       ]);
       expect(map.size).toBe(0);
     });
+
+    // Transcripts de sub-agent não recebem o toolUseResult: o dado vem só no texto.
+    describe('text-only tool_result (sub-agent transcript)', () => {
+      const winText = 'Workflow launched in background. Task ID: wmxu3poty\n'
+        + 'Transcript dir: C:\\Users\\u\\.claude\\projects\\p\\s1\\subagents\\workflows\\wf_721693ca-83e\n'
+        + 'You will be notified when it completes.';
+      const posixText = 'Workflow launched in background. Task ID: tk2\n'
+        + 'Transcript dir: /home/u/.claude/projects/p/s1/subagents/workflows/wf_0000aaaa-111/\n';
+
+      it('reads taskId and runId from the text, string or text blocks', () => {
+        const map = collectWorkflowDispatches([
+          use('toolu_W1', 'Workflow'),
+          result('toolu_W1', undefined, { content: winText }),
+          use('toolu_W2', 'Workflow'),
+          result('toolu_W2', undefined, { content: [{ type: 'text', text: posixText }] }),
+        ]);
+        expect(map.get('wf_721693ca-83e')).toEqual({
+          toolUseId: 'toolu_W1', runId: 'wf_721693ca-83e', taskId: 'wmxu3poty', at: Date.parse(ts),
+        });
+        expect(map.get('wf_0000aaaa-111')).toEqual({
+          toolUseId: 'toolu_W2', runId: 'wf_0000aaaa-111', taskId: 'tk2', at: Date.parse(ts),
+        });
+      });
+
+      it('ignores the text in an Agent result, an error, another text or an unsafe folder', () => {
+        const map = collectWorkflowDispatches([
+          use('toolu_A1', 'Agent'),
+          result('toolu_A1', undefined, { content: winText }),
+          use('toolu_W2', 'Workflow'),
+          result('toolu_W2', undefined, { content: winText, is_error: true }),
+          use('toolu_W3', 'Workflow'),
+          result('toolu_W3', undefined, { content: `Nota: ${winText}` }),
+          use('toolu_W4', 'Workflow'),
+          result('toolu_W4', undefined, {
+            content: 'Workflow launched in background. Task ID: t4\nTranscript dir: /x/subagents/workflows/outra-pasta',
+          }),
+        ]);
+        expect(map.size).toBe(0);
+      });
+    });
   });
 });
