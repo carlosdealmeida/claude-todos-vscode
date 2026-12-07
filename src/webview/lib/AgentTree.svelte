@@ -2,7 +2,7 @@
   import AgentTree from './AgentTree.svelte';
   import AgentSection from './AgentSection.svelte';
   import { isHistory, type AgentNode } from '../tree';
-  import { agentTotalTokens } from '../format';
+  import { agentTotalTokens, runTokens } from '../format';
   import { todosStore } from '../stores.svelte';
   import type { SessionUsage } from '../../types';
 
@@ -25,7 +25,7 @@
   agent={node.agent}
   {history}
   defaultExpanded={node.agent.isMain || node.agent.status === 'running'}
-  tokens={agentTotalTokens(usage?.byAgent, node.agent.agentId)}
+  tokens={node.agent.workflow ? runTokens(usage?.byAgent, node.children.map(c => c.agent.agentId)) : agentTotalTokens(usage?.byAgent, node.agent.agentId)}
   {hasRunningSubAgent}
   currentModel={agentUsage?.currentModel}
   usedModels={agentUsage?.models.map(m => m.model) ?? []}

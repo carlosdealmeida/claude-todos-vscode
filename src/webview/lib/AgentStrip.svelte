@@ -13,7 +13,7 @@
 
   // So os agentes vivos: o historico continua na arvore, mais abaixo.
   let items = $derived(
-    agents.filter((a) => !isHistory(a)).map((a) => {
+    agents.filter((a) => !isHistory(a) && !a.workflow).map((a) => {
       const done = a.todos.filter((t) => t.status === 'completed').length;
       const running = a.status === 'running' || a.todos.some((t) => t.status === 'in_progress');
       return { a, done, total: a.todos.length, running };

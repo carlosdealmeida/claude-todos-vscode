@@ -41,6 +41,11 @@
     <path d="M3 4h10M3 8h10M3 12h6.5" />
   {:else if name === 'bolt'}
     <path d="M9 2L4 9h3.75L7 14l5-7H8.25L9 2Z" />
+  {:else if name === 'flow'}
+    <circle cx="3.75" cy="8" r="1.75" />
+    <circle cx="12.25" cy="3.75" r="1.75" />
+    <circle cx="12.25" cy="12.25" r="1.75" />
+    <path d="M5.5 8h1.5c1.5 0 1.5-4.25 3.5-4.25M7 8c1.5 0 1.5 4.25 3.5 4.25" />
   {:else if name === 'person'}
     <circle cx="8" cy="5.25" r="2.75" />
     <path d="M3.25 13.5c.5-2.5 2.4-3.75 4.75-3.75s4.25 1.25 4.75 3.75" />
