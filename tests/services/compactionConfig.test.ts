@@ -234,6 +234,29 @@ describe('CompactionConfigReader', () => {
     expect(r.read(null, MODEL, MODEL_WINDOW)).toBe(300000);
   });
 
+  describe('modelWindowOptions', () => {
+    it('sem nada devolve só disable1M false', () => {
+      expect(reader().modelWindowOptions(project)).toEqual({ disable1M: false });
+      expect(reader().modelWindowOptions(null)).toEqual({ disable1M: false });
+    });
+
+    it('CLAUDE_CODE_DISABLE_1M_CONTEXT no env do settings do projeto liga disable1M', () => {
+      write(projSettings(), { env: { CLAUDE_CODE_DISABLE_1M_CONTEXT: '1' } });
+      expect(reader().modelWindowOptions(project)).toEqual({ disable1M: true });
+    });
+
+    it('CLAUDE_CODE_MAX_CONTEXT_TOKENS no processo vira número', () => {
+      expect(reader({ CLAUDE_CODE_MAX_CONTEXT_TOKENS: '600k' }).modelWindowOptions(null))
+        .toEqual({ disable1M: false, maxContextTokens: 600_000 });
+    });
+
+    it('a camada mais específica vence o processo', () => {
+      write(projLocal(), { env: { CLAUDE_CODE_MAX_CONTEXT_TOKENS: '300000', CLAUDE_CODE_DISABLE_1M_CONTEXT: '0' } });
+      expect(reader({ CLAUDE_CODE_MAX_CONTEXT_TOKENS: '600k', CLAUDE_CODE_DISABLE_1M_CONTEXT: '1' }).modelWindowOptions(project))
+        .toEqual({ disable1M: false, maxContextTokens: 300_000 });
+    });
+  });
+
   describe('autoCompactOff', () => {
     it('sem nenhuma fonte é false', () => {
       expect(reader().autoCompactOff(project)).toBe(false);

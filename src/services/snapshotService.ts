@@ -1,6 +1,6 @@
 import type { SessionResolver } from './sessionResolver';
 import type { TodosParser } from './todosParser';
-import type { UsageParser } from './usageParser';
+import { contextLimitFor, type ModelWindowOptions, type UsageParser } from './usageParser';
 import type { LiveSession } from './liveSessions';
 import type { SessionNames } from './sessionNames';
 import type {
@@ -32,6 +32,7 @@ export interface SnapshotCompaction {
   config: {
     read(cwd: string | null, model: string, window: number, version?: string): number | undefined;
     autoCompactOff(cwd: string | null): boolean;
+    modelWindowOptions(cwd: string | null): ModelWindowOptions;
   };
   points: Pick<CompactionPointsStore, 'get' | 'record' | 'drop'>;
 }
@@ -135,6 +136,7 @@ export class SnapshotService {
     } else {
       rawUsage = this.usageParser.usageForSession(chosen.sessionId, chosen.cwd, usageAgents);
     }
+    rawUsage = this.withModelWindow(rawUsage, chosen.cwd);
     const basis = this.contextBasis(rawUsage, chosen, bridgeFile, mainCompaction);
     const usage = this.withBridgeUsage(rawUsage, bridgeFile, modStatus?.installed === true, basis);
     const bridgeState = this.bridgeStatus(modStatus, bridgeFile, liveSession);
@@ -205,6 +207,15 @@ export class SnapshotService {
       if (limits.length > 0) out = { ...out, rateLimits: { readAt: reading.readAt, limits } };
     }
     return out;
+  }
+
+  // Refaz a janela do modelo do main com as variáveis do usuário (modelo desconhecido = 1M,
+  // CLAUDE_CODE_DISABLE_1M_CONTEXT, CLAUDE_CODE_MAX_CONTEXT_TOKENS). Só com o leitor de config.
+  private withModelWindow(usage: SessionUsage, cwd: string): SessionUsage {
+    const model = usage.byAgent.find(a => a.isMain)?.currentModel;
+    if (!this.compaction || !usage.context || !model) return usage;
+    const limit = contextLimitFor(model, usage.context.tokens, this.compaction.config.modelWindowOptions(cwd));
+    return { ...usage, context: { ...usage.context, limit } };
   }
 
   // Divisor do medidor de contexto: configuração > compactação da sessão > memória

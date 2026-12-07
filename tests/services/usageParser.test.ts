@@ -429,6 +429,37 @@ describe('contextLimitFor', () => {
     expect(contextLimitFor('claude-haiku-4-5', 50_000)).toBe(200_000);
     expect(contextLimitFor('totally-unknown', 300_000)).toBe(1_000_000);
   });
+  it('trata modelo desconhecido como 1M, como o Claude Code', () => {
+    expect(contextLimitFor('arn:aws:bedrock:us-east-1:123:application-inference-profile/abc')).toBe(1_000_000);
+    expect(contextLimitFor('gpt-4o')).toBe(1_000_000);
+    expect(contextLimitFor('totally-unknown')).toBe(1_000_000);
+    expect(contextLimitFor('claude-nova-9')).toBe(1_000_000);
+  });
+  it('maxContextTokens vale só para claude-* desconhecido; disable1M volta para 200K', () => {
+    expect(contextLimitFor('claude-nova-9', 0, { maxContextTokens: 500_000 })).toBe(500_000);
+    expect(contextLimitFor('gpt-4o', 0, { maxContextTokens: 500_000 })).toBe(1_000_000);
+    expect(contextLimitFor('claude-opus-4-8', 0, { maxContextTokens: 500_000 })).toBe(1_000_000);
+    expect(contextLimitFor('claude-nova-9', 0, { disable1M: true })).toBe(200_000);
+    expect(contextLimitFor('claude-nova-9', 0, { disable1M: true, maxContextTokens: 500_000 })).toBe(200_000);
+    expect(contextLimitFor('claude-opus-4-8', 0, { disable1M: true })).toBe(200_000);
+    expect(contextLimitFor('claude-nova-9', 600_000, { maxContextTokens: 500_000 })).toBe(1_000_000);
+  });
+});
+
+describe('readFileUsage — <synthetic> depois da última real', () => {
+  it('não muda o modelo nem o limite do contexto', () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-synth-'));
+    try {
+      const p = path.join(d, 's.jsonl');
+      const line = (model: string) => JSON.stringify({ type: 'assistant', message: { model, usage: { input_tokens: 10, output_tokens: 1 } } });
+      fs.writeFileSync(p, [line('claude-haiku-4-5'), line('<synthetic>')].join('\n'));
+      const r = readFileUsage(p, false);
+      expect(r.lastModel).toBe('claude-haiku-4-5');
+      expect(r.context?.limit).toBe(200_000);
+    } finally {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('readFileUsage — lastModel', () => {

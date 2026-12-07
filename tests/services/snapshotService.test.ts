@@ -694,7 +694,10 @@ describe('SnapshotService com o ponto de compactação', () => {
   // Última atividade de conversa da sessão: diferente de NOW de propósito.
   const ACTIVITY = Date.parse('2026-12-05T11:00:00.000Z');
   const fakes = (over: { config?: number; remembered?: object; off?: boolean } = {}) => ({
-    config: { read: vi.fn(() => over.config), autoCompactOff: vi.fn(() => over.off ?? false) },
+    config: {
+      read: vi.fn(() => over.config), autoCompactOff: vi.fn(() => over.off ?? false),
+      modelWindowOptions: vi.fn(() => ({ disable1M: false })),
+    },
     points: {
       get: vi.fn(() => over.remembered as any),
       record: vi.fn(() => true),
@@ -739,7 +742,7 @@ describe('SnapshotService com o ponto de compactação', () => {
     try {
       const points = new CompactionPointsStore(path.join(dir, 'points.json'));
       points.record(MODEL, { model: MODEL, preTokens: 391_613, at: '2026-12-05T10:00:00.000Z', version: '2.1.335' });
-      const config = { read: () => undefined, autoCompactOff: () => false };
+      const config = { read: () => undefined, autoCompactOff: () => false, modelWindowOptions: () => ({ disable1M: false }) };
       // Atividade às 09h, antes do ponto das 10h: o contexto alto é de antes dele.
       make(usageOf(500_000), { config, points }, undefined, Date.parse('2026-12-05T09:00:00.000Z')).build();
       expect(points.get(MODEL)?.preTokens).toBe(391_613);
@@ -776,6 +779,34 @@ describe('SnapshotService com o ponto de compactação', () => {
     expect(make(usageOf(300_000, session), f).build()?.usage?.context)
       .toEqual({ tokens: 300_000, limit: 400_000, window: 1_000_000, basis: 'config' });
     expect(f.points.record).toHaveBeenCalledWith(MODEL, session);
+  });
+
+  describe('modelo desconhecido', () => {
+    const NOVA = 'claude-nova-9';
+    const novaUsage = {
+      usageWithCompaction: () => ({
+        usage: {
+          byModel: [],
+          byAgent: [{ agentId: 'a', name: 'Main agent', isMain: true, models: [], currentModel: NOVA, currentVersion: '2.1.335' }],
+          context: { tokens: 150_000, limit: 200_000 },
+        },
+      }),
+    };
+    const withOpts = (opts: object) => ({
+      ...fakes(),
+      config: { read: vi.fn(() => undefined), autoCompactOff: vi.fn(() => false), modelWindowOptions: vi.fn(() => opts) },
+    });
+
+    it('sem configuração a janela é 1M', () => {
+      const c = withOpts({ disable1M: false });
+      expect(make(novaUsage, { ...fakes(), config: c.config }).build()?.usage?.context?.limit).toBe(1_000_000);
+      expect(c.config.modelWindowOptions).toHaveBeenCalledWith('/p');
+    });
+
+    it('com disable1M a janela é 200K', () => {
+      const c = withOpts({ disable1M: true });
+      expect(make(novaUsage, { ...fakes(), config: c.config }).build()?.usage?.context?.limit).toBe(200_000);
+    });
   });
 
   it('sem o parâmetro compaction, usa usageForSession e nada muda', () => {

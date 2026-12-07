@@ -5,6 +5,8 @@ import { versionAtLeast } from './taskToolsGate';
 
 const WINDOW_ENV = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW';
 const PCT_ENV = 'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE';
+const DISABLE_1M_ENV = 'CLAUDE_CODE_DISABLE_1M_CONTEXT';
+const MAX_CONTEXT_ENV = 'CLAUDE_CODE_MAX_CONTEXT_TOKENS';
 
 // Número finito > 0, ou string "400000", "400k", "1M", "1.5m". O resto é undefined
 // (inclusive "auto", que o /autocompact grava e não define um valor).
@@ -136,6 +138,15 @@ export class CompactionConfigReader {
     const envs = [...raws.map(r => asRecord(r?.env)), this.env];
     if (envs.some(e => OFF_ENVS.some(name => isTruthy(e?.[name])))) return true;
     return [...raws, this.readFile(this.claudeJsonPath)].some(r => r?.autoCompactEnabled === false);
+  }
+
+  // Opções da janela do modelo (CLAUDE_CODE_DISABLE_1M_CONTEXT e CLAUDE_CODE_MAX_CONTEXT_TOKENS),
+  // pela mesma ordem de camadas do read: a primeira que define a variável vence.
+  modelWindowOptions(cwd: string | null): { disable1M: boolean; maxContextTokens?: number } {
+    const envs = [...this.settingsFiles(cwd).map(f => asRecord(this.readFile(f)?.env)), this.env];
+    const disableRaw = envs.map(e => e?.[DISABLE_1M_ENV]).find(v => v !== undefined);
+    const maxContextTokens = envs.map(e => parseTokenCount(e?.[MAX_CONTEXT_ENV])).find(n => n !== undefined);
+    return { disable1M: isTruthy(disableRaw), ...(maxContextTokens !== undefined ? { maxContextTokens } : {}) };
   }
 
   invalidate(): void {
