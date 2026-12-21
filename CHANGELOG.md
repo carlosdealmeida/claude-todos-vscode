@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- **Each running sub-agent shows its last activity.** A line under the agent's header says "last activity 3m ago" after a minute without writing to its transcript, and turns into a warning, "no activity for 12m", after 10 minutes: a background agent that hangs no longer looks like it is still working. An agent paused until its own shell or Monitor finishes says "waiting on its background work" instead, without the warning. The same line shows on a running Workflow node. The main agent is left out, since waiting for you is its normal state.
+- **Hovering a task shows when it was created, started and finished.** Times from another day carry the date. Tasks created with `TaskCreate` also show their description when it says more than the title.
+
 ## [0.27.0] - 2026-12-21
 
 ### Added

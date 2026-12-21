@@ -2,7 +2,7 @@
   import type { Todo } from '../../types';
   import StatusIcon from './StatusIcon.svelte';
   import Icon from './Icon.svelte';
-  import { formatDuration } from '../format';
+  import { formatDuration, todoTooltip } from '../format';
   import { clock } from '../clock.svelte';
   import { todosStore } from '../stores.svelte';
 
@@ -11,6 +11,14 @@
 
   let label = $derived(todo.status === 'in_progress' ? todo.activeForm : todo.content);
   let clickable = $derived(todo.sourceLine !== undefined);
+  // Horários, descrição e "abrir no transcript", só ao passar o mouse. O dia só
+  // importa na virada da data: o relógio de minuto em minuto basta.
+  let tooltip = $derived(todoTooltip(todo, {
+    now: Math.floor(clock.now / 60_000) * 60_000,
+    locale: todosStore.locale,
+    t: todosStore.t,
+    clickable,
+  }));
 
   let duration = $derived.by(() => {
     if (todo.status === 'in_progress' && todo.startedAt !== undefined) {
@@ -40,9 +48,10 @@
   {/if}
 {/snippet}
 
-<li class="todo" class:completed={todo.status === 'completed'} class:in-progress={todo.status === 'in_progress'}>
+<li class="todo" class:completed={todo.status === 'completed'} class:in-progress={todo.status === 'in_progress'}
+  title={!clickable && tooltip !== '' ? tooltip : undefined}>
   {#if clickable}
-    <button class="hit" onclick={open} title={todosStore.t('todo.openSource')}>
+    <button class="hit" onclick={open} title={tooltip}>
       {@render inner()}
     </button>
   {:else}

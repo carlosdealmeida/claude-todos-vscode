@@ -16,8 +16,8 @@
 
 ## What you get
 
-- **Tasks in real time** — each item transitions `pending → in_progress → completed` as the agent works; clicking a task opens the transcript at the line of its last status change. If the orchestrator stops updating its list while sub-agents keep running, the panel flags the staleness.
-- **Live agent tree ("mission control")** — main → sub-agents → nested agents, with an agent-type badge (Explore, Plan, general-purpose…), status and per-agent tokens.
+- **Tasks in real time** — each item transitions `pending → in_progress → completed` as the agent works; clicking a task opens the transcript at the line of its last status change. If the orchestrator stops updating its list while sub-agents keep running, the panel flags the staleness. Hovering a task shows when it was created, started and finished.
+- **Live agent tree ("mission control")** — main → sub-agents → nested agents, with an agent-type badge (Explore, Plan, general-purpose…), status and per-agent tokens. Each running sub-agent shows its last activity, with a warning after 10 minutes without writing to its transcript.
 - **Per-task timings** — duration of every completed task, live timer on the one in progress, and a (labeled) estimate of the remainder.
 - **Tokens, context and cache** — table by model or by agent, context-window indicator with a traffic light, and cache efficiency (reused × created × new).
 - **"Last 7 days" dashboard** — aggregated project usage, by model and by agent type.

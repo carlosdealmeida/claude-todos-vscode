@@ -29,21 +29,35 @@ function parseEpoch(ts: string | undefined): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 
-// Monta um Todo omitindo campos de timing indefinidos, para não inflar o
+// A descrição do TaskCreate entra no tooltip da task: corte para não virar um
+// tooltip de tela inteira.
+const DESCRIPTION_MAX = 300;
+
+// Um agente que volta a gravar depois do aviso de espera acordou. A folga cobre a
+// última escrita dele, que pode cair logo depois do aviso no transcript do main.
+const WOKE_AFTER_WAIT_MS = 60_000;
+
+type TodoExtras = Partial<Pick<Todo, 'startedAt' | 'completedAt' | 'sourceLine' | 'createdAt' | 'description'>>;
+
+// Monta um Todo omitindo campos opcionais indefinidos, para não inflar o
 // snapshot nem quebrar comparações que só esperam os 3 campos obrigatórios.
-function makeTodo(
-  content: string,
-  activeForm: string,
-  status: TodoStatus,
-  startedAt?: number,
-  completedAt?: number,
-  sourceLine?: number,
-): Todo {
+function makeTodo(content: string, activeForm: string, status: TodoStatus, extras: TodoExtras = {}): Todo {
   const todo: Todo = { content, activeForm, status };
-  if (startedAt !== undefined) todo.startedAt = startedAt;
-  if (completedAt !== undefined) todo.completedAt = completedAt;
-  if (sourceLine !== undefined) todo.sourceLine = sourceLine;
+  if (extras.startedAt !== undefined) todo.startedAt = extras.startedAt;
+  if (extras.completedAt !== undefined) todo.completedAt = extras.completedAt;
+  if (extras.sourceLine !== undefined) todo.sourceLine = extras.sourceLine;
+  if (extras.createdAt !== undefined) todo.createdAt = extras.createdAt;
+  if (extras.description !== undefined) todo.description = extras.description;
   return todo;
+}
+
+// Descrição do TaskCreate que vale mostrar: aparada, diferente do subject e
+// cortada em DESCRIPTION_MAX caracteres (com reticências).
+function taskDescription(raw: unknown, subject: string): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const text = raw.trim();
+  if (text === '' || text === subject.trim()) return undefined;
+  return text.length > DESCRIPTION_MAX ? `${text.slice(0, DESCRIPTION_MAX - 1)}…` : text;
 }
 
 interface ContentBlock {
@@ -452,6 +466,15 @@ export class TodosParser {
       const updatedAt = infos.find(i => i.agentId === agentId)?.updatedAt ?? 0;
       return Date.now() - Math.max(lc.at, updatedAt) < WAITING_SILENCE_MS ? 'running' : 'completed';
     };
+    // Rodando e ainda em espera: o aviso foi o último evento e o agente não
+    // voltou a gravar depois dele.
+    const setStatus = (agent: AgentTodos, dispatch: Dispatch, updatedAt: number): void => {
+      agent.status = statusOf(agent.agentId, dispatch);
+      const lc = lifecycle.get(agent.agentId);
+      if (agent.status === 'running' && lc?.state === 'waiting' && updatedAt <= lc.at + WOKE_AFTER_WAIT_MS) {
+        agent.waitingSince = lc.at;
+      }
+    };
 
     // Pass 2 — casa cada arquivo: meta.toolUseId (exato) ou prompt (legado).
     const pending: { agent: AgentTodos; ordinal: number }[] = [];
@@ -476,7 +499,7 @@ export class TodosParser {
           ...(info.todosUpdatedAt !== undefined ? { todosUpdatedAt: info.todosUpdatedAt } : {}),
         };
         if (entry) {
-          agent.status = statusOf(info.agentId, entry.dispatch);
+          setStatus(agent, entry.dispatch, info.updatedAt);
           agent.parentAgentId = entry.ownerAgentId;
         }
         if (info.meta.agentType !== undefined) agent.agentType = info.meta.agentType;
@@ -500,19 +523,17 @@ export class TodosParser {
       if (matched === null) continue;
       usedPromptIds.add(matched.id);
       seen.add(info.agentId);
-      pending.push({
-        agent: {
-          sessionId,
-          agentId: info.agentId,
-          name: matched.entry.dispatch.label!,
-          isMain: false,
-          status: statusOf(info.agentId, matched.entry.dispatch),
-          todos: info.todos,
-          updatedAt: info.updatedAt,
-          ...(info.todosUpdatedAt !== undefined ? { todosUpdatedAt: info.todosUpdatedAt } : {}),
-        },
-        ordinal: matched.entry.ordinal,
-      });
+      const legacy: AgentTodos = {
+        sessionId,
+        agentId: info.agentId,
+        name: matched.entry.dispatch.label!,
+        isMain: false,
+        todos: info.todos,
+        updatedAt: info.updatedAt,
+        ...(info.todosUpdatedAt !== undefined ? { todosUpdatedAt: info.todosUpdatedAt } : {}),
+      };
+      setStatus(legacy, matched.entry.dispatch, info.updatedAt);
+      pending.push({ agent: legacy, ordinal: matched.entry.ordinal });
     }
 
     // O nó de cada run entra na ordenação junto com os sub-agents; os agentes
@@ -761,9 +782,7 @@ export class TodosParser {
       const timings = this.extractTodoWriteTimings(lines, skipSidechain);
       const todos = snap.todos.map(t => {
         const timing = timings.get(t.content);
-        return timing
-          ? makeTodo(t.content, t.activeForm, t.status, timing.startedAt, timing.completedAt, timing.sourceLine)
-          : t;
+        return timing ? makeTodo(t.content, t.activeForm, t.status, timing) : t;
       });
       return { todos, updatedAt: snap.updatedAt };
     }
@@ -775,12 +794,15 @@ export class TodosParser {
   // `content`: timings (primeiro in_progress/completed do streak — ver regras
   // de reset abaixo) e a linha da ÚLTIMA transição de status (`sourceLine`),
   // para o clique "abrir no transcript". Casa por `content` por ser estável a
-  // reordenações da lista entre snapshots.
+  // reordenações da lista entre snapshots. `createdAt` é o primeiro snapshot em
+  // que a task aparece; se ela some e volta, conta a volta.
   private extractTodoWriteTimings(
     lines: string[],
     skipSidechain: boolean,
-  ): Map<string, { startedAt?: number; completedAt?: number; sourceLine?: number }> {
-    const timings = new Map<string, { startedAt?: number; completedAt?: number; sourceLine?: number }>();
+  ): Map<string, TodoExtras> {
+    const timings = new Map<string, TodoExtras>();
+    // Fora de `timings`, que é zerado a cada novo streak de status.
+    const created = new Map<string, number>();
     // Último status observado por content — detecta TRANSIÇÕES. 'absent' =
     // sumiu do snapshot; uma reaparição conta como transição (novo streak).
     const prevStatus = new Map<string, TodoStatus | 'absent'>();
@@ -803,6 +825,7 @@ export class TodosParser {
           if (!this.isValidTodo(item)) continue;
           seen.add(item.content);
           const prev = prevStatus.get(item.content);
+          if (prev === undefined || prev === 'absent') created.set(item.content, ts);
           const changed = prev !== item.status; // task nova/reaparecida também conta
           if (item.status === 'in_progress') {
             // Entrou agora em in_progress → novo streak (zera timing anterior).
@@ -826,6 +849,7 @@ export class TodosParser {
         }
       }
     }
+    for (const [content, at] of created) timings.set(content, { ...timings.get(content), createdAt: at });
     return timings;
   }
 
@@ -882,13 +906,12 @@ export class TodosParser {
     lines: string[],
     skipSidechain: boolean,
   ): { todos: Todo[]; updatedAt?: number } {
-    const tasks = new Map<string, {
-      content: string; activeForm: string; status: TodoStatus;
-      startedAt?: number; completedAt?: number; sourceLine?: number;
-    }>();
+    const tasks = new Map<string, { content: string; activeForm: string; status: TodoStatus } & TodoExtras>();
     const order: string[] = [];
     // tool_use_id of TaskCreate awaiting its tool_result, where the assigned id is revealed.
-    const pendingCreates = new Map<string, { content: string; activeForm: string; createLine: number }>();
+    const pendingCreates = new Map<string, {
+      content: string; activeForm: string; createLine: number; createdAt?: number; description?: string;
+    }>();
     // Maior timestamp entre os eventos válidos do stream (TaskCreate/TaskUpdate).
     let lastEventTs: number | undefined;
     const noteEvent = (entry: TranscriptEntry): void => {
@@ -916,6 +939,8 @@ export class TodosParser {
                 content: subject,
                 activeForm: typeof activeForm === 'string' ? activeForm : subject,
                 createLine: i,
+                createdAt: parseEpoch(entry.timestamp),
+                description: taskDescription(block.input?.description, subject),
               });
               noteEvent(entry);
             }
@@ -951,6 +976,8 @@ export class TodosParser {
               activeForm: pending.activeForm,
               status: 'pending',
               sourceLine: pending.createLine,
+              createdAt: pending.createdAt,
+              description: pending.description,
             });
             order.push(taskId);
           }
@@ -961,8 +988,8 @@ export class TodosParser {
 
     return {
       todos: order.map(id => {
-        const t = tasks.get(id)!;
-        return makeTodo(t.content, t.activeForm, t.status, t.startedAt, t.completedAt, t.sourceLine);
+        const { content, activeForm, status, ...extras } = tasks.get(id)!;
+        return makeTodo(content, activeForm, status, extras);
       }),
       updatedAt: lastEventTs,
     };

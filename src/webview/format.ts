@@ -257,6 +257,65 @@ export function listStaleness(
   return age >= STALE_LIST_THRESHOLD_MS ? age : null;
 }
 
+// Última atividade de um sub-agent rodando (ou do nó de Workflow). No primeiro
+// minuto o ponto pulsando já basta; a partir de 10 min sem gravar nada vira
+// alerta; esperando o próprio shell ou Monitor nunca é alerta.
+export const QUIET_AFTER_MS = 60_000;
+export const SILENT_AFTER_MS = 10 * 60_000;
+
+export interface AgentQuiet {
+  kind: 'quiet' | 'silent' | 'waiting';
+  ms: number;
+}
+
+export function agentQuiet(
+  agent: Pick<AgentTodos, 'isMain' | 'status' | 'updatedAt' | 'waitingSince'>,
+  now: number,
+): AgentQuiet | null {
+  // O main parado esperando o usuário é o estado normal dele.
+  if (agent.isMain || agent.status !== 'running' || !(agent.updatedAt > 0)) return null;
+  if (agent.waitingSince !== undefined) {
+    const ms = now - Math.max(agent.waitingSince, agent.updatedAt);
+    return ms >= QUIET_AFTER_MS ? { kind: 'waiting', ms } : null;
+  }
+  const ms = now - agent.updatedAt;
+  if (ms < QUIET_AFTER_MS) return null;
+  return { kind: ms >= SILENT_AFTER_MS ? 'silent' : 'quiet', ms };
+}
+
+// Duração em minutos inteiros ("12m", "1h 5m"): a linha de atividade não pisca
+// a cada segundo.
+export function formatMinutes(ms: number): string {
+  const totalMin = Math.floor(Math.max(0, ms) / 60_000);
+  if (totalMin < 60) return `${totalMin}m`;
+  return `${Math.floor(totalMin / 60)}h ${totalMin % 60}m`;
+}
+
+// Tooltip da task: os horários que valem para o status atual, a descrição do
+// TaskCreate e, por último, o "abrir no transcript" de quem é clicável.
+export function todoTooltip(
+  todo: Todo,
+  opts: {
+    now: number;
+    locale: Locale;
+    t: (key: MessageKey, params?: Record<string, string | number>) => string;
+    clickable: boolean;
+    timeZone?: string;
+  },
+): string {
+  const time = (at: number) => formatResetTime(at, opts.now, opts.locale, opts.timeZone);
+  const times: string[] = [];
+  if (todo.createdAt !== undefined) times.push(opts.t('todo.createdAt', { time: time(todo.createdAt) }));
+  if (todo.startedAt !== undefined && todo.status !== 'pending') {
+    times.push(opts.t('todo.startedAt', { time: time(todo.startedAt) }));
+  }
+  if (todo.completedAt !== undefined && todo.status === 'completed') {
+    times.push(opts.t('todo.completedAt', { time: time(todo.completedAt) }));
+  }
+  const lines = [times.join(' · '), todo.description ?? '', opts.clickable ? opts.t('todo.openSource') : ''];
+  return lines.filter(l => l !== '').join('\n');
+}
+
 // Decide título e chips da faixa de perguntas pendentes. Fica aqui (e não no
 // componente) porque o repo testa módulos puros do webview, não componentes.
 export function pendingSummary(

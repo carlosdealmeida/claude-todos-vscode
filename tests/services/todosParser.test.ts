@@ -186,12 +186,16 @@ describe('TodosParser', () => {
     fs.writeFileSync(path.join(dir, `agent-${agentId}.jsonl`), lines.map(l => JSON.stringify(l)).join('\n'));
   }
 
-  function taskCreateToolUse(toolUseId: string, subject: string, activeForm: string, opts: { isSidechain?: boolean } = {}): object {
+  function taskCreateToolUse(
+    toolUseId: string, subject: string, activeForm: string,
+    opts: { isSidechain?: boolean; timestamp?: string; description?: string } = {},
+  ): object {
     return {
       isSidechain: opts.isSidechain ?? false,
+      ...(opts.timestamp ? { timestamp: opts.timestamp } : {}),
       message: {
         content: [
-          { type: 'tool_use', name: 'TaskCreate', id: toolUseId, input: { subject, description: subject, activeForm } },
+          { type: 'tool_use', name: 'TaskCreate', id: toolUseId, input: { subject, description: opts.description ?? subject, activeForm } },
         ],
       },
     };
@@ -709,6 +713,43 @@ describe('TodosParser', () => {
       const todo = parser.listForSession('s1', CWD)[0].todos.find(t => t.content === 'task Z')!;
       expect(todo.startedAt).toBe(Date.parse('2026-06-12T10:10:00.000Z'));
     });
+
+    it('createdAt is the first snapshot where the task appears, kept across status changes', () => {
+      writeTranscript('s1', CWD, [
+        todoWriteEntry([{ content: 'a', activeForm: 'A', status: 'pending' }], { timestamp: '2026-06-12T10:00:00.000Z' }),
+        todoWriteEntry([
+          { content: 'a', activeForm: 'A', status: 'in_progress' },
+          { content: 'b', activeForm: 'B', status: 'pending' },
+        ], { timestamp: '2026-06-12T10:03:00.000Z' }),
+        todoWriteEntry([
+          { content: 'a', activeForm: 'A', status: 'completed' },
+          { content: 'b', activeForm: 'B', status: 'pending' },
+        ], { timestamp: '2026-06-12T10:07:00.000Z' }),
+      ]);
+      const todos = parser.listForSession('s1', CWD)[0].todos;
+      expect(todos.find(t => t.content === 'a')!.createdAt).toBe(Date.parse('2026-06-12T10:00:00.000Z'));
+      expect(todos.find(t => t.content === 'b')!.createdAt).toBe(Date.parse('2026-06-12T10:03:00.000Z'));
+    });
+
+    it('createdAt restarts when a task leaves the list and comes back', () => {
+      writeTranscript('s1', CWD, [
+        todoWriteEntry([{ content: 'a', activeForm: 'A', status: 'pending' }], { timestamp: '2026-06-12T10:00:00.000Z' }),
+        todoWriteEntry([{ content: 'b', activeForm: 'B', status: 'pending' }], { timestamp: '2026-06-12T10:01:00.000Z' }),
+        todoWriteEntry([
+          { content: 'b', activeForm: 'B', status: 'pending' },
+          { content: 'a', activeForm: 'A', status: 'pending' },
+        ], { timestamp: '2026-06-12T10:05:00.000Z' }),
+      ]);
+      const a = parser.listForSession('s1', CWD)[0].todos.find(t => t.content === 'a')!;
+      expect(a.createdAt).toBe(Date.parse('2026-06-12T10:05:00.000Z'));
+    });
+
+    it('has no createdAt when the snapshots have no timestamp', () => {
+      writeTranscript('s1', CWD, [
+        todoWriteEntry([{ content: 'a', activeForm: 'A', status: 'pending' }]),
+      ]);
+      expect(parser.listForSession('s1', CWD)[0].todos[0]).toEqual({ content: 'a', activeForm: 'A', status: 'pending' });
+    });
   });
 
   describe('sourceLine (todos clicáveis)', () => {
@@ -940,6 +981,48 @@ describe('TodosParser', () => {
       ]);
       const todo = parser.listForSession('s1', CWD)[0].todos[0];
       expect(todo.startedAt).toBe(Date.parse('2026-06-12T10:00:00.000Z'));
+    });
+
+    it('createdAt is the timestamp of the TaskCreate call', () => {
+      writeTranscript('s1', CWD, [
+        taskCreateToolUse('tu-1', 'a', 'A', { timestamp: '2026-06-12T09:58:00.000Z' }),
+        taskCreateResult('tu-1', '1', 'a'),
+        taskUpdateToolUse('tu-2', '1', 'in_progress', { timestamp: '2026-06-12T10:00:00.000Z' }),
+      ]);
+      const todo = parser.listForSession('s1', CWD)[0].todos[0];
+      expect(todo.createdAt).toBe(Date.parse('2026-06-12T09:58:00.000Z'));
+      expect(todo.startedAt).toBe(Date.parse('2026-06-12T10:00:00.000Z'));
+    });
+
+    it('keeps the TaskCreate description when it says more than the subject', () => {
+      writeTranscript('s1', CWD, [
+        taskCreateToolUse('tu-1', 'Corrigir o login', 'Corrigindo o login', { description: '  O token expira antes do refresh; reproduzir com a conta de teste.  ' }),
+        taskCreateResult('tu-1', '1', 'Corrigir o login'),
+      ]);
+      expect(parser.listForSession('s1', CWD)[0].todos[0].description)
+        .toBe('O token expira antes do refresh; reproduzir com a conta de teste.');
+    });
+
+    it('drops a description that only repeats the subject, or is empty', () => {
+      writeTranscript('s1', CWD, [
+        taskCreateToolUse('tu-1', 'a', 'A'),
+        taskCreateResult('tu-1', '1', 'a'),
+        taskCreateToolUse('tu-2', 'b', 'B', { description: '   ' }),
+        taskCreateResult('tu-2', '2', 'b'),
+      ]);
+      const todos = parser.listForSession('s1', CWD)[0].todos;
+      expect(todos[0].description).toBeUndefined();
+      expect(todos[1].description).toBeUndefined();
+    });
+
+    it('cuts a long description at 300 characters', () => {
+      writeTranscript('s1', CWD, [
+        taskCreateToolUse('tu-1', 'a', 'A', { description: 'x'.repeat(500) }),
+        taskCreateResult('tu-1', '1', 'a'),
+      ]);
+      const description = parser.listForSession('s1', CWD)[0].todos[0].description!;
+      expect(description).toHaveLength(300);
+      expect(description.endsWith('…')).toBe(true);
     });
 
     it('leaves timing undefined when TaskUpdate entries have no timestamp', () => {
@@ -1347,6 +1430,28 @@ describe('TodosParser', () => {
         setup(8, 38);
         expect(agentOf('bg0001', true).status).toBe('completed');
       });
+
+      it('a waiting agent carries the time of the warning', () => {
+        setup(8, 20);
+        expect(agentOf('bg0001', true).waitingSince).toBe(Date.parse(T(8)));
+      });
+
+      it('an agent that wrote after the warning is no longer waiting', () => {
+        setup(12, 20);
+        const agent = agentOf('bg0001', true);
+        expect(agent.status).toBe('running');
+        expect(agent.waitingSince).toBeUndefined();
+      });
+
+      it('a completed agent is not waiting', () => {
+        setup(8, 10, [taskNotification('bg0001', 'toolu_BG', T(9))]);
+        expect(agentOf('bg0001', true).waitingSince).toBeUndefined();
+      });
+    });
+
+    it('a running agent without a warning is not waiting', () => {
+      writeBackgroundSession();
+      expect(agentOf('bg0001', true).waitingSince).toBeUndefined();
     });
 
     // Ponte de dados (item 25): os agentes do arquivo do mod entram no mergeLifecycles.
