@@ -284,7 +284,7 @@ material para README/divulgação. Comentários já postados com disclosure de a
 | [#115667](https://github.com/anthropics/claude-code/issues/115667) | aberta | `SubagentStart` sem o prompt da tarefa; os arquivos do agente de Workflow só nascem depois do hook | Item 25: a ponte não pode ligar o agente de Workflow ao journal no `SubagentStart`; o painel liga pelo disco depois. |
 | [#118502](https://github.com/anthropics/claude-code/issues/118502) | aberta, 2.1.346 | O hook `Stop` recebeu o `session_id` e o `transcript_path` de outra sessão | Item 25 e R3: a ponte grava por `session_id`. Medir se a nossa já recebeu um id trocado. |
 | [#114224](https://github.com/anthropics/claude-code/issues/114224) | aberta | Depois de `/compact` e `--resume`, o `used_percentage` do statusline mostra o valor de antes da compactação até a primeira resposta | O medidor usa o último `usage` do transcript e teria o mesmo atraso num `/compact` manual. Medido: 174 compactações em 40 dias, todas automáticas, e em todas o primeiro `usage` depois do corte já é o novo. Anotar no item 2. |
-| [#118830](https://github.com/anthropics/claude-code/issues/118830) | aberta, `platform:vscode` | "Continue in a copy" falha com "Session not found" em transcript acima de 512 MiB | R4: o mesmo teto do nosso `readFileSync`. |
+| [#118830](https://github.com/anthropics/claude-code/issues/118830) | aberta, `platform:vscode` | "Continue in a copy" falha com "Session not found" em transcript acima de 512 MiB | R4: o mesmo teto do nosso `readFileSync`. ✅ No master em 2026-12-21 (sai na 0.29.0): o painel lê em blocos e não tem mais esse teto. |
 | [#117992](https://github.com/anthropics/claude-code/issues/117992) / [#116531](https://github.com/anthropics/claude-code/issues/116531) / [#116529](https://github.com/anthropics/claude-code/issues/116529) / [#118615](https://github.com/anthropics/claude-code/issues/118615) / [#118776](https://github.com/anthropics/claude-code/issues/118776) / [#114196](https://github.com/anthropics/claude-code/issues/114196) | abertas | Gravação do transcript que falha em silêncio; transcripts apagados pela limpeza de 30 dias, por update, pelo desktop ou por relogin | R3: a fonte some sem o painel saber. |
 | [#118924](https://github.com/anthropics/claude-code/issues/118924) / [#116365](https://github.com/anthropics/claude-code/issues/116365) / [#116094](https://github.com/anthropics/claude-code/issues/116094) | abertas | A lista fica atrasada no meio do turno; desligar a expansão automática da lista na TUI; nome da tarefa no painel de agentes em background | R2 e item 13: a lista segue viva como pedido. |
 | [#117707](https://github.com/anthropics/claude-code/issues/117707) | `DUPLICATE` da #113552 | Tasks do `TaskCreate` em Code Mode não aparecem na lista | R2: a dúvida do Code Mode segue aberta. |
@@ -1947,7 +1947,15 @@ na 2.1.314): segue como relato de terceiro, sem ação.
   - O `CLAUDE_CONFIG_DIR` com `~` não é expandido pelo Claude Code (a 2.1.352 passou a avisar). O
     `resolveClaudeDir` também usa o valor como vem; ficamos iguais, e o aviso deles explica o caso.
 
-### R4. Performance com transcripts grandes — agora com evidência externa 🔍 a avaliar
+### R4. Performance com transcripts grandes ✅ ENTREGUE (2026-12-21 · sai na 0.29.0)
+- **Entregue (2026-12-21, branch `perf/transcripts-grandes`, spec
+  [2026-12-21-transcripts-grandes-design.md](specs/2026-12-21-transcripts-grandes-design.md)):** os leitores
+  leem em blocos de 8 MiB, sem montar o arquivo numa string, e guardam por arquivo onde pararam: cada
+  atualização lê só o que o transcript cresceu. As passadas do transcript principal (lista, disparos,
+  ciclo de vida, Workflow, perguntas) viraram acumuladores com um `JSON.parse` por linha, e as linhas
+  não ficam mais guardadas. Medido numa cópia da sessão de 409 sub-agents (477 MB): atualização de
+  14–17 s para 120–360 ms, primeira leitura de 14–17 s para 10–12 s, saída idêntica à do master. Um
+  transcript de 602 MiB, que no master deixava o painel vazio, é lido em ~3 s com 40 MB de heap.
 - **Origem:** o tema era preocupação interna sem issue; a varredura 2026-07-25 trouxe evidência
   de que o problema é real no lado oficial: [#78449](https://github.com/anthropics/claude-code/issues/78449)
   (`COMPLETED`) **crash do renderer (SIGBUS)** ao abrir projetos com transcripts grandes ·

@@ -8,6 +8,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { SAFE_SESSION_ID } from './transcriptPaths';
+import { lazyParse } from './lazyParse';
 
 export interface WorkflowAgentFile {
   agentId: string;
@@ -182,40 +183,60 @@ function launchFromText(block: { content?: unknown; is_error?: unknown }): Launc
 }
 
 export function collectWorkflowDispatches(lines: string[]): Map<string, WorkflowDispatch> {
-  const out = new Map<string, WorkflowDispatch>();
-  const workflowUses = new Set<string>();
-  for (const line of lines) {
-    if (!line || !MARKERS.some(m => line.includes(m))) continue;
-    let entry: { type?: unknown; timestamp?: unknown; toolUseResult?: unknown; message?: { content?: unknown } };
-    try { entry = JSON.parse(line) as typeof entry; } catch { continue; }
+  const fold = new WorkflowDispatchFold();
+  for (const line of lines) fold.feed(line, lazyParse(line));
+  return fold.result();
+}
+
+// O collectWorkflowDispatches linha a linha (R4), para ler só o que o transcript cresceu.
+export class WorkflowDispatchFold {
+  private readonly out: Map<string, WorkflowDispatch>;
+  private readonly workflowUses: Set<string>;
+
+  constructor(from?: WorkflowDispatchFold) {
+    this.out = new Map(from?.out);
+    this.workflowUses = new Set(from?.workflowUses);
+  }
+
+  clone(): WorkflowDispatchFold {
+    return new WorkflowDispatchFold(this);
+  }
+
+  result(): Map<string, WorkflowDispatch> {
+    return this.out;
+  }
+
+  feed(line: string, parse: () => object | undefined): void {
+    if (!line || !MARKERS.some(m => line.includes(m))) return;
+    const entry = parse() as { type?: unknown; timestamp?: unknown; toolUseResult?: unknown; message?: { content?: unknown } } | undefined;
+    if (!entry) return;
     const content = entry.message?.content;
-    if (!Array.isArray(content)) continue;
+    if (!Array.isArray(content)) return;
 
     if (entry.type === 'assistant') {
       for (const b of content) {
         const block = b as { type?: unknown; id?: unknown; name?: unknown } | null;
         if (block && block.type === 'tool_use' && block.name === 'Workflow' && typeof block.id === 'string') {
-          workflowUses.add(block.id);
+          this.workflowUses.add(block.id);
         }
       }
-      continue;
+      return;
     }
-    if (entry.type !== 'user') continue;
+    if (entry.type !== 'user') return;
     const result = entry.toolUseResult;
     // Com o toolUseResult em objeto (transcript principal), só ele vale; sem ele, o texto.
     const enriched = result !== null && typeof result === 'object';
     const fromResult = enriched ? launchFromResult(result) : null;
-    if (enriched && !fromResult) continue;
+    if (enriched && !fromResult) return;
     for (const b of content) {
       const block = b as { type?: unknown; tool_use_id?: unknown; content?: unknown; is_error?: unknown } | null;
       if (!block || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue;
-      if (!workflowUses.has(block.tool_use_id)) continue;
+      if (!this.workflowUses.has(block.tool_use_id)) continue;
       const launch = fromResult ?? launchFromText(block);
       if (!launch) continue;
       const ms = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : 0;
-      out.set(launch.runId, { toolUseId: block.tool_use_id, ...launch, at: Number.isFinite(ms) ? ms : 0 });
+      this.out.set(launch.runId, { toolUseId: block.tool_use_id, ...launch, at: Number.isFinite(ms) ? ms : 0 });
       break;
     }
   }
-  return out;
 }

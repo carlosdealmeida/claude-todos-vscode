@@ -1,6 +1,6 @@
-import * as fs from 'fs';
-import { transcriptPath, agentFilePath } from './transcriptPaths';
+import { transcriptPath, agentFileResolver } from './transcriptPaths';
 import { isApiRequestLine } from './transcriptRecords';
+import { IncrementalFiles, forEachLine } from './transcriptReader';
 import type { AgentUsage, CacheStats, ContextUsage, LimitCompaction, ModelUsage, SessionUsage } from '../types';
 
 const DEFAULT_CONTEXT_LIMIT = 200_000;
@@ -93,94 +93,141 @@ function contextTokens(u: RawUsage): number {
   return num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens);
 }
 
-// Lê um transcript em uma passada e devolve o uso por modelo + o breakdown de
-// cache do arquivo. O transcript grava um record por content block, replicando
-// o usage final do request em cada um (e às vezes só snapshots, quando o
-// backfill falha — #84223) — por isso a agregação elege um VENCEDOR por
-// requestId em vez de somar linhas: final (stop_reason/iterations) > snapshot
-// de maior output. No transcript principal, entradas isSidechain são puladas
-// (os turnos de sub-agents vêm dos próprios agent-*.jsonl). Compartilhada entre
-// o uso por sessão (UsageParser) e o agregado do projeto (ProjectUsageService).
-export function readFileUsage(filePath: string, skipSidechain: boolean): { models: ModelUsage[]; cache: CacheStats; lastModel?: string; lastVersion?: string; context?: ContextUsage; limitCompaction?: LimitCompaction } {
-  let lines: string[];
-  try {
-    lines = fs.readFileSync(filePath, 'utf-8').split('\n');
-  } catch {
-    return { models: [], cache: { input: 0, read: 0, creation: 0 } };
-  }
+export interface FileUsage {
+  models: ModelUsage[];
+  cache: CacheStats;
+  lastModel?: string;
+  lastVersion?: string;
+  context?: ContextUsage;
+  limitCompaction?: LimitCompaction;
+}
 
-  interface Winner { model: string; usage: RawUsage; final: boolean }
-  const winners = new Map<string, Winner>();
-  let lineKey = 0;
-  let lastModel: string | undefined;
-  let lastVersion: string | undefined;
-  let lastUsage: RawUsage | undefined;
-  let limitCompaction: LimitCompaction | undefined;
-  for (const line of lines) {
-    if (!line || isApiRequestLine(line)) continue;
+// Uso de um transcript, alimentado linha a linha (R4: o UsageParser continua de
+// onde parou quando o arquivo cresce). O transcript grava um record por content
+// block, replicando o usage final do request em cada um (e às vezes só
+// snapshots, quando o backfill falha — #84223) — por isso a agregação elege um
+// VENCEDOR por requestId em vez de somar linhas: final (stop_reason/iterations)
+// > snapshot de maior output. No transcript principal, entradas isSidechain são
+// puladas (os turnos de sub-agents vêm dos próprios agent-*.jsonl).
+export class UsageAccumulator {
+  private winners = new Map<string, { model: string; usage: RawUsage; final: boolean }>();
+  private lineKey = 0;
+  private lastModel: string | undefined;
+  private lastVersion: string | undefined;
+  private lastUsage: RawUsage | undefined;
+  private limitCompaction: LimitCompaction | undefined;
+  // O resultado só muda quando entra linha nova.
+  private cached: FileUsage | undefined;
+
+  constructor(private readonly skipSidechain: boolean) {}
+
+  add(line: string): void {
+    if (!line || isApiRequestLine(line)) return;
     let entry: TranscriptEntry;
-    try { entry = JSON.parse(line) as TranscriptEntry; } catch { continue; }
-    if (skipSidechain && entry.isSidechain) continue;
+    try { entry = JSON.parse(line) as TranscriptEntry; } catch { return; }
+    if (this.skipSidechain && entry.isSidechain) return;
+    this.cached = undefined;
     // Compactação automática por limite: não tem message.usage, então é tratada
-    // antes do continue de quem não tem. Idle (precomputed) e manual não contam.
+    // antes do return de quem não tem. Idle (precomputed) e manual não contam.
     if (entry.type === 'system' && entry.subtype === 'compact_boundary') {
       const meta = entry.compactMetadata;
       if (meta && meta.trigger === 'auto' && meta.precomputed !== true
           && typeof meta.preTokens === 'number' && Number.isFinite(meta.preTokens) && meta.preTokens > 0
-          && lastModel !== undefined) {
-        const version = typeof entry.version === 'string' ? entry.version : lastVersion;
-        limitCompaction = {
-          model: lastModel,
+          && this.lastModel !== undefined) {
+        const version = typeof entry.version === 'string' ? entry.version : this.lastVersion;
+        this.limitCompaction = {
+          model: this.lastModel,
           preTokens: meta.preTokens,
           at: typeof entry.timestamp === 'string' ? entry.timestamp : '',
           ...(version !== undefined ? { version } : {}),
         };
       }
-      continue;
+      return;
     }
     const msg = entry.message;
-    if (!msg || !msg.usage || typeof msg.model !== 'string') continue;
+    if (!msg || !msg.usage || typeof msg.model !== 'string') return;
     // Entradas sintéticas de erro de API não são uso real do modelo.
-    if (msg.model === '<synthetic>') continue;
-    lastModel = msg.model;
-    if (typeof entry.version === 'string') lastVersion = entry.version;
-    lastUsage = msg.usage;
+    if (msg.model === '<synthetic>') return;
+    this.lastModel = msg.model;
+    if (typeof entry.version === 'string') this.lastVersion = entry.version;
+    this.lastUsage = msg.usage;
     const u = msg.usage;
     const key = typeof entry.requestId === 'string' ? entry.requestId
       : typeof msg.id === 'string' ? `msg:${msg.id}`
-      : `line:${lineKey++}`;
+      : `line:${this.lineKey++}`;
     const final = msg.stop_reason != null || Array.isArray(u.iterations);
-    const prev = winners.get(key);
+    const prev = this.winners.get(key);
     const replace = !prev
       || final
       || (!prev.final && num(u.output_tokens) >= num(prev.usage.output_tokens));
-    if (replace) winners.set(key, { model: msg.model, usage: u, final });
+    if (replace) this.winners.set(key, { model: msg.model, usage: u, final });
   }
 
-  const byModel = new Map<string, ModelUsage>();
-  const cache: CacheStats = { input: 0, read: 0, creation: 0 };
-  for (const { model, usage } of winners.values()) {
-    const input = num(usage.input_tokens);
-    const read = num(usage.cache_read_input_tokens);
-    const creation = num(usage.cache_creation_input_tokens);
-    const acc = byModel.get(model) ?? { model, input: 0, output: 0, cache: 0 };
-    acc.input += input;
-    acc.output += num(usage.output_tokens);
-    acc.cache += creation + read;
-    byModel.set(model, acc);
-    cache.input += input;
-    cache.read += read;
-    cache.creation += creation;
+  // Cópia para somar a cauda (linha ainda sem '\n') sem tocar no estado guardado.
+  clone(): UsageAccumulator {
+    const copy = new UsageAccumulator(this.skipSidechain);
+    copy.winners = new Map(this.winners);
+    copy.lineKey = this.lineKey;
+    copy.lastModel = this.lastModel;
+    copy.lastVersion = this.lastVersion;
+    copy.lastUsage = this.lastUsage;
+    copy.limitCompaction = this.limitCompaction;
+    return copy;
   }
-  let context: ContextUsage | undefined;
-  if (lastUsage !== undefined && lastModel !== undefined) {
-    const tokens = contextTokens(lastUsage);
-    context = { tokens, limit: contextLimitFor(lastModel, tokens) };
+
+  result(): FileUsage {
+    if (this.cached) return this.cached;
+    const byModel = new Map<string, ModelUsage>();
+    const cache: CacheStats = { input: 0, read: 0, creation: 0 };
+    for (const { model, usage } of this.winners.values()) {
+      const input = num(usage.input_tokens);
+      const read = num(usage.cache_read_input_tokens);
+      const creation = num(usage.cache_creation_input_tokens);
+      const acc = byModel.get(model) ?? { model, input: 0, output: 0, cache: 0 };
+      acc.input += input;
+      acc.output += num(usage.output_tokens);
+      acc.cache += creation + read;
+      byModel.set(model, acc);
+      cache.input += input;
+      cache.read += read;
+      cache.creation += creation;
+    }
+    let context: ContextUsage | undefined;
+    if (this.lastUsage !== undefined && this.lastModel !== undefined) {
+      const tokens = contextTokens(this.lastUsage);
+      context = { tokens, limit: contextLimitFor(this.lastModel, tokens) };
+    }
+    this.cached = {
+      models: [...byModel.values()], cache,
+      lastModel: this.lastModel, lastVersion: this.lastVersion, context, limitCompaction: this.limitCompaction,
+    };
+    return this.cached;
   }
-  return { models: [...byModel.values()], cache, lastModel, lastVersion, context, limitCompaction };
 }
 
+// Lê um transcript inteiro (em blocos, sem o teto de string do V8 e sem guardar
+// as linhas) e devolve o uso por modelo + o breakdown de cache. Usada pelo
+// agregado do projeto, que memoriza por arquivo. Erro de leitura: sem uso.
+export function readFileUsage(filePath: string, skipSidechain: boolean): FileUsage {
+  const acc = new UsageAccumulator(skipSidechain);
+  if (!forEachLine(filePath, line => acc.add(line))) return new UsageAccumulator(skipSidechain).result();
+  return acc.result();
+}
+
+const NO_USAGE: FileUsage = { models: [], cache: { input: 0, read: 0, creation: 0 } };
+
 export class UsageParser {
+  // R4: a soma de cada transcript continua de onde parou; quem não mudou não é
+  // relido. Principal e sub-agents diferem só no isSidechain.
+  private readonly mainFiles = new IncrementalFiles<UsageAccumulator>({
+    create: () => new UsageAccumulator(true),
+    feed: (acc, line) => acc.add(line),
+  });
+  private readonly agentFiles = new IncrementalFiles<UsageAccumulator>({
+    create: () => new UsageAccumulator(false),
+    feed: (acc, line) => acc.add(line),
+  });
+
   constructor(private readonly claudeDir: string) {}
 
   // Computes token usage for the given set of agents (already resolved by the
@@ -199,13 +246,16 @@ export class UsageParser {
 
     let context: ContextUsage | undefined;
     let mainCompaction: LimitCompaction | undefined;
+    const used = new Set<string>();
+    let agentFile: ((agentId: string) => string | null) | undefined;
     for (const agent of agents) {
       const filePath = agent.isMain
         ? transcriptPath(this.claudeDir, sessionId, cwd)
-        : agentFilePath(this.claudeDir, sessionId, cwd, agent.agentId);
+        : (agentFile ??= agentFileResolver(this.claudeDir, sessionId, cwd))(agent.agentId);
       if (!filePath) continue;
 
-      const { models, cache, lastModel, lastVersion, context: fileContext, limitCompaction } = readFileUsage(filePath, agent.isMain);
+      used.add(filePath);
+      const { models, cache, lastModel, lastVersion, context: fileContext, limitCompaction } = this.fileUsage(filePath, agent.isMain);
       if (agent.isMain) { context = fileContext; mainCompaction = limitCompaction; }
       if (models.length === 0) continue;
 
@@ -222,6 +272,11 @@ export class UsageParser {
       sessionCache.creation += cache.creation;
     }
 
+    // Guarda só os arquivos desta sessão: os de outra sessão seriam relidos de
+    // qualquer jeito se ela voltar a ser a escolhida.
+    this.mainFiles.retain(p => used.has(p));
+    this.agentFiles.retain(p => used.has(p));
+
     const cacheTotal = sessionCache.input + sessionCache.read + sessionCache.creation;
     const cache = cacheTotal > 0 ? sessionCache : undefined;
 
@@ -229,6 +284,16 @@ export class UsageParser {
       usage: { byModel: this.aggregate(byAgent), byAgent, context, cache },
       ...(mainCompaction !== undefined ? { mainCompaction } : {}),
     };
+  }
+
+  // Uso de um arquivo, com a cauda (linha ainda sem '\n') somada numa cópia.
+  private fileUsage(filePath: string, isMain: boolean): FileUsage {
+    const view = (isMain ? this.mainFiles : this.agentFiles).read(filePath);
+    if (!view) return NO_USAGE;
+    if (view.tail === '') return view.state.result();
+    const withTail = view.state.clone();
+    withTail.add(view.tail);
+    return withTail.result();
   }
 
   // Aggregates per-agent models into session-wide totals per model, in

@@ -5,6 +5,8 @@
 // próprio trabalho em background voltar. Formatos medidos no disco em 2026-10-04
 // (spec docs/specs/2026-10-05-subagents-background-e-janela-fable-design.md).
 
+import { lazyParse } from './lazyParse';
+
 export type LifecycleState = 'running' | 'waiting' | 'stopped';
 
 export interface LifecycleEntry {
@@ -82,11 +84,33 @@ function resumedAgentIdOf(text: string): string | null {
 }
 
 export function collectAgentLifecycle(lines: string[]): Map<string, LifecycleEntry> {
-  const out = new Map<string, LifecycleEntry>();
-  for (const line of lines) {
-    if (!line || !MARKERS.some(m => line.includes(m))) continue;
-    let entry: RawEntry;
-    try { entry = JSON.parse(line) as RawEntry; } catch { continue; }
+  const fold = new LifecycleFold();
+  for (const line of lines) fold.feed(line, lazyParse(line));
+  return fold.result();
+}
+
+// O collectAgentLifecycle linha a linha (R4): o transcript principal é lido só no
+// que cresce, e a cauda sem '\n' entra numa cópia.
+export class LifecycleFold {
+  private readonly out: Map<string, LifecycleEntry>;
+
+  constructor(from?: LifecycleFold) {
+    this.out = new Map(from?.out);
+  }
+
+  clone(): LifecycleFold {
+    return new LifecycleFold(this);
+  }
+
+  result(): Map<string, LifecycleEntry> {
+    return this.out;
+  }
+
+  feed(line: string, parse: () => object | undefined): void {
+    if (!line || !MARKERS.some(m => line.includes(m))) return;
+    const entry = parse() as RawEntry | undefined;
+    if (!entry) return;
+    const out = this.out;
     const at = epochOf(entry.timestamp);
 
     // Parada entregue no meio de um turno do main: attachment queued_command
@@ -98,19 +122,19 @@ export function collectAgentLifecycle(lines: string[]): Map<string, LifecycleEnt
         const event = notified(attachment.prompt);
         if (event) out.set(event.id, { state: event.state, at });
       }
-      continue;
+      return;
     }
     // A cópia em queue-operation (content no nível de cima) fica de fora aqui.
-    if (entry.type !== 'user') continue;
+    if (entry.type !== 'user') return;
     const content = entry.message?.content;
 
     // Parada entregue entre turnos: mensagem do usuário, em string.
     if (typeof content === 'string') {
       const event = notified(content);
       if (event) out.set(event.id, { state: event.state, at });
-      continue;
+      return;
     }
-    if (!Array.isArray(content)) continue;
+    if (!Array.isArray(content)) return;
 
     // Transcript enriquecido (o principal): só os campos estruturados valem.
     const result = entry.toolUseResult;
@@ -120,7 +144,7 @@ export function collectAgentLifecycle(lines: string[]): Map<string, LifecycleEnt
         if (status === 'async_launched' && typeof agentId === 'string') out.set(agentId, { state: 'running', at });
         if (typeof resumedAgentId === 'string') out.set(resumedAgentId, { state: 'running', at });
       }
-      continue;
+      return;
     }
 
     // Sem toolUseResult (transcripts de sub-agent): o mesmo dado vem no texto.
@@ -136,7 +160,6 @@ export function collectAgentLifecycle(lines: string[]): Map<string, LifecycleEnt
       }
     }
   }
-  return out;
 }
 
 // Uma parada logo depois do aviso de espera é o fim do mesmo turno, não o fim do

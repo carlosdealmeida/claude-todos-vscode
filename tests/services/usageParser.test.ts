@@ -51,6 +51,60 @@ describe('UsageParser', () => {
 
   const mainRef: AgentRef = { agentId: SID, name: 'Main agent', isMain: true };
 
+  // R4: o mesmo parser continua a soma de onde parou; o total tem que bater com
+  // uma leitura do zero em cada passo.
+  describe('cache across refreshes (R4)', () => {
+    const mainFile = () => path.join(claudeDir, 'projects', encodeCwdToProjectDir(CWD), `${SID}.jsonl`);
+    const req = (id: string, output: number, final: boolean) => ({
+      type: 'assistant', requestId: id,
+      message: { model: 'claude-opus-5-5', role: 'assistant', ...(final ? { stop_reason: 'end_turn' } : {}),
+        usage: { input_tokens: 10, output_tokens: output, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } },
+    });
+    const totals = (p: UsageParser) => p.usageForSession(SID, CWD, [mainRef]).byModel;
+    const fresh = () => totals(new UsageParser(claudeDir));
+
+    it('adds appended lines and lets a later final record win its request', () => {
+      writeMain([req('r1', 5, false)]);
+      expect(totals(parser)).toEqual(fresh());
+      fs.appendFileSync(mainFile(), '\n' + JSON.stringify(req('r1', 40, true)) + '\n');
+      expect(totals(parser)).toEqual([{ model: 'claude-opus-5-5', input: 10, output: 40, cache: 0 }]);
+      fs.appendFileSync(mainFile(), JSON.stringify(req('r2', 7, true)) + '\n');
+      expect(totals(parser)).toEqual([{ model: 'claude-opus-5-5', input: 20, output: 47, cache: 0 }]);
+      expect(totals(parser)).toEqual(fresh());
+    });
+
+    it('counts a last line without \\n once, also after it is completed', () => {
+      writeMain([req('r1', 5, true)]);
+      expect(totals(parser)[0].output).toBe(5);
+      fs.appendFileSync(mainFile(), '\n');
+      expect(totals(parser)[0].output).toBe(5);
+      fs.appendFileSync(mainFile(), JSON.stringify(assistant('claude-opus-5-5', { output: 3 })));
+      expect(totals(parser)[0].output).toBe(8);
+      fs.appendFileSync(mainFile(), '\n');
+      expect(totals(parser)[0].output).toBe(8);
+      expect(totals(parser)).toEqual(fresh());
+    });
+
+    it('starts over when the transcript is rewritten shorter', () => {
+      writeMain([req('r1', 5, true), req('r2', 9, true)]);
+      totals(parser);
+      writeMain([req('r3', 2, true)]);
+      expect(totals(parser)).toEqual([{ model: 'claude-opus-5-5', input: 10, output: 2, cache: 0 }]);
+    });
+
+    it('a sub-agent that did not change keeps its numbers, one that grew adds the new ones', () => {
+      writeMain([req('m1', 1, true)]);
+      writeSubAgent('aaa', [req('a1', 2, true)]);
+      writeSubAgent('bbb', [req('b1', 3, true)]);
+      const refs: AgentRef[] = [mainRef, { agentId: 'aaa', name: 'a', isMain: false }, { agentId: 'bbb', name: 'b', isMain: false }];
+      parser.usageForSession(SID, CWD, refs);
+      writeSubAgent('bbb', [req('b1', 3, true), req('b2', 4, true)]);
+      const out = parser.usageForSession(SID, CWD, refs);
+      expect(out.byAgent.map(a => a.models[0].output)).toEqual([1, 2, 7]);
+      expect(out).toEqual(new UsageParser(claudeDir).usageForSession(SID, CWD, refs));
+    });
+  });
+
   it('exposes the harness version of the last usage entry as currentVersion', () => {
     writeMain([
       { ...assistant('claude-fable-5-1', { input: 10, output: 1 }), version: '2.1.240' },

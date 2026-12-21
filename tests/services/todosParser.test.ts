@@ -1979,6 +1979,138 @@ describe('TodosParser', () => {
       });
     });
   });
+
+  // R4: o mesmo parser guarda as linhas do principal, o resultado de cada
+  // sub-agent e o título; o que ele mostra tem que acompanhar o disco.
+  describe('cache across refreshes (R4)', () => {
+    const mainFile = () => path.join(claudeDir, 'projects', encodeCwdToProjectDir(CWD), 's1.jsonl');
+    const bump = (file: string, sec: number) => {
+      const t = new Date(Date.now() + sec * 1000);
+      fs.utimesSync(file, t, t);
+    };
+
+    it('follows a main transcript that grows line by line', () => {
+      writeTranscript('s1', CWD, [todoWriteEntry([{ content: 'a', activeForm: 'A', status: 'pending' }], { timestamp: '2026-12-21T10:00:00.000Z' })]);
+      expect(parser.listForSession('s1', CWD)[0].todos.map(t => t.status)).toEqual(['pending']);
+      fs.appendFileSync(mainFile(), '\n' + JSON.stringify(todoWriteEntry([{ content: 'a', activeForm: 'A', status: 'completed' }], { timestamp: '2026-12-21T10:01:00.000Z' })) + '\n');
+      const todo = parser.listForSession('s1', CWD)[0].todos[0];
+      expect(todo.status).toBe('completed');
+      expect(todo.sourceLine).toBe(1);
+    });
+
+    it('follows a main transcript that is rewritten shorter', () => {
+      writeTranscript('s1', CWD, [
+        todoWriteEntry([{ content: 'a', activeForm: 'A', status: 'pending' }]),
+        todoWriteEntry([{ content: 'a', activeForm: 'A', status: 'in_progress' }]),
+      ]);
+      parser.listForSession('s1', CWD);
+      writeTranscript('s1', CWD, [todoWriteEntry([{ content: 'b', activeForm: 'B', status: 'pending' }])]);
+      expect(parser.listForSession('s1', CWD)[0].todos.map(t => t.content)).toEqual(['b']);
+    });
+
+    it('a sub-agent that changes is read again, one that does not keeps its result', () => {
+      writeTranscript('s1', CWD, [
+        agentToolUse('tu-1', 'um', 'p-1'), agentResult('tu-1', 'aaa111'),
+        agentToolUse('tu-2', 'dois', 'p-2'), agentResult('tu-2', 'bbb222'),
+      ]);
+      writeSubAgent('s1', CWD, 'aaa111', 'p-1', [{ content: 'x', activeForm: 'X', status: 'pending' }]);
+      writeSubAgent('s1', CWD, 'bbb222', 'p-2', [{ content: 'y', activeForm: 'Y', status: 'pending' }]);
+      parser.listForSession('s1', CWD);
+      writeSubAgent('s1', CWD, 'bbb222', 'p-2', [{ content: 'y', activeForm: 'Y', status: 'completed' }]);
+      const agents = parser.listForSession('s1', CWD);
+      expect(agents.find(a => a.agentId === 'aaa111')!.todos[0].status).toBe('pending');
+      expect(agents.find(a => a.agentId === 'bbb222')!.todos[0].status).toBe('completed');
+    });
+
+    it('a sub-agent rewritten with the same size is read again once its mtime moves', () => {
+      writeTranscript('s1', CWD, [agentToolUse('tu-1', 'um', 'p-1'), agentResult('tu-1', 'aaa111')]);
+      writeSubAgent('s1', CWD, 'aaa111', 'p-1', [{ content: 'x', activeForm: 'X', status: 'pending' }]);
+      parser.listForSession('s1', CWD);
+      writeSubAgent('s1', CWD, 'aaa111', 'p-1', [{ content: 'z', activeForm: 'Z', status: 'pending' }]);
+      bump(path.join(claudeDir, 'projects', encodeCwdToProjectDir(CWD), 's1', 'subagents', 'agent-aaa111.jsonl'), 5);
+      expect(parser.listForSession('s1', CWD).find(a => a.agentId === 'aaa111')!.todos[0].content).toBe('z');
+    });
+
+    it('a meta.json that appears after the transcript is picked up', () => {
+      writeTranscript('s1', CWD, [agentToolUseDesc('toolu_X', 'Revisar', 'p-x')]);
+      writeSubAgent('s1', CWD, 'ccc333', 'p-x', [{ content: 'x', activeForm: 'X', status: 'pending' }]);
+      parser.listForSession('s1', CWD);
+      writeSubAgentMeta('s1', CWD, 'ccc333', { agentType: 'Explore', toolUseId: 'toolu_X', spawnDepth: 1 });
+      expect(parser.listForSession('s1', CWD).find(a => a.agentId === 'ccc333')!.agentType).toBe('Explore');
+    });
+
+    it('a sub-agent file that disappears leaves the tree', () => {
+      writeTranscript('s1', CWD, [agentToolUse('tu-1', 'um', 'p-1'), agentResult('tu-1', 'aaa111')]);
+      writeSubAgent('s1', CWD, 'aaa111', 'p-1', [{ content: 'x', activeForm: 'X', status: 'pending' }]);
+      expect(parser.listForSession('s1', CWD).some(a => a.agentId === 'aaa111')).toBe(true);
+      fs.unlinkSync(path.join(claudeDir, 'projects', encodeCwdToProjectDir(CWD), 's1', 'subagents', 'agent-aaa111.jsonl'));
+      expect(parser.listForSession('s1', CWD).some(a => a.agentId === 'aaa111')).toBe(false);
+    });
+
+    it('the title follows new ai-title lines, the last one winning, the tail included', () => {
+      writeTranscript('s1', CWD, [{ type: 'ai-title', aiTitle: 'Primeiro', sessionId: 's1' }]);
+      expect(parser.readSessionTitle('s1', CWD)).toBe('Primeiro');
+      fs.appendFileSync(mainFile(), '\n' + JSON.stringify({ type: 'ai-title', aiTitle: 'Segundo', sessionId: 's1' }) + '\n');
+      expect(parser.readSessionTitle('s1', CWD)).toBe('Segundo');
+      fs.appendFileSync(mainFile(), JSON.stringify(todoWriteEntry([])) + '\n');
+      expect(parser.readSessionTitle('s1', CWD)).toBe('Segundo');
+    });
+
+    it('a transcript written in pieces, cut mid-line, reads at every step like a fresh read', () => {
+      const ts = (min: number) => `2026-12-21T10:${String(min).padStart(2, '0')}:00.000Z`;
+      const main = [
+        todoWriteEntry([{ content: 'ação', activeForm: 'Fazendo ação', status: 'pending' }], { timestamp: ts(0) }),
+        todoWriteEntry([
+          { content: 'ação', activeForm: 'Fazendo ação', status: 'in_progress' },
+          { content: 'b', activeForm: 'B', status: 'pending' },
+        ], { timestamp: ts(1) }),
+        { type: 'assistant', timestamp: ts(2), message: { content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Qual?', options: [{ label: 'sim' }] }] } }] } },
+        { ...agentToolUse('tu-1', 'um', 'p-1'), timestamp: ts(3) },
+        { type: 'user', timestamp: ts(4), toolUseResult: { agentId: 'aaa111', status: 'async_launched' }, message: { content: [{ type: 'tool_result', tool_use_id: 'tu-1', content: 'Async agent launched' }] } },
+        { type: 'user', timestamp: ts(5), message: { content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'sim' }] } },
+        todoWriteEntry([
+          { content: 'ação', activeForm: 'Fazendo ação', status: 'completed' },
+          { content: 'b', activeForm: 'B', status: 'in_progress' },
+        ], { timestamp: ts(6) }),
+        { type: 'user', timestamp: ts(7), message: { content: '<task-notification><task-id>aaa111</task-id><summary>Agent "um" completed</summary></task-notification>' } },
+      ];
+      const sub = [
+        { type: 'user', timestamp: ts(3), message: { content: 'p-1' } },
+        { type: 'assistant', timestamp: ts(4), message: { content: [{ type: 'tool_use', id: 'c1', name: 'TaskCreate', input: { subject: 'revisar é', activeForm: 'Revisando', description: 'tudo' } }] } },
+        { type: 'user', timestamp: ts(4), message: { content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'Task #1 created' }] } },
+        { type: 'assistant', timestamp: ts(5), message: { content: [{ type: 'tool_use', id: 'u1', name: 'TaskUpdate', input: { taskId: '1', status: 'in_progress' } }] } },
+      ];
+      const mainPath = writeTranscript('s1', CWD, []);
+      const subDir = path.join(claudeDir, 'projects', encodeCwdToProjectDir(CWD), 's1', 'subagents');
+      fs.mkdirSync(subDir, { recursive: true });
+      const subPath = path.join(subDir, 'agent-aaa111.jsonl');
+      fs.writeFileSync(subPath, '');
+      const mainBytes = Buffer.from(main.map(l => JSON.stringify(l)).join('\n') + '\n');
+      const subBytes = Buffer.from(sub.map(l => JSON.stringify(l)).join('\n') + '\n');
+
+      const step = 41;
+      const steps = Math.ceil(Math.max(mainBytes.length, subBytes.length) / step);
+      for (let k = 0; k < steps; k++) {
+        fs.appendFileSync(mainPath, mainBytes.subarray(k * step, (k + 1) * step));
+        if (k % 2 === 0) fs.appendFileSync(subPath, subBytes.subarray((k / 2) * step * 2, (k / 2 + 1) * step * 2));
+        const got = parser.listSessionDetail('s1', CWD, { alive: true });
+        const fresh = new TodosParser(claudeDir).listSessionDetail('s1', CWD, { alive: true });
+        expect(got, `passo ${k}`).toEqual(fresh);
+      }
+      const end = parser.listSessionDetail('s1', CWD, { alive: true });
+      expect(end.agents[0].todos.map(t => [t.content, t.status])).toEqual([['ação', 'completed'], ['b', 'in_progress']]);
+      expect(end.agents.find(a => a.agentId === 'aaa111')!.todos.map(t => [t.content, t.status])).toEqual([['revisar é', 'in_progress']]);
+    });
+
+    it('switching between more sessions than it keeps still reads each one right', () => {
+      for (const id of ['s1', 's2', 's3']) {
+        writeTranscript(id, CWD, [todoWriteEntry([{ content: id, activeForm: id, status: 'pending' }])]);
+      }
+      for (const id of ['s1', 's2', 's3', 's1', 's3', 's2']) {
+        expect(parser.listForSession(id, CWD)[0].todos[0].content).toBe(id);
+      }
+    });
+  });
 });
 
 describe('detectAwaitingInput', () => {
@@ -2048,7 +2180,7 @@ describe('listSessionDetail', () => {
   });
 
   // Item Important 2 do review final: listSessionDetail passou a usar uma
-  // unica varredura (scanPendingWaits) em vez de chamar detectAwaitingInput e
+  // unica varredura (hoje o WaitsFold, R4) em vez de chamar detectAwaitingInput e
   // detectPendingQuestions em passes separados. Este teste trava que a fusao
   // continua coerente com as duas funcoes originais (que seguem exportadas e
   // inalteradas) na mesma fixture.

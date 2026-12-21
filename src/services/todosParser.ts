@@ -4,10 +4,11 @@ import type { AgentTodos, AwaitingInput, PendingQuestion, Todo, TodoStatus } fro
 import { transcriptPath as resolveTranscriptPath, subAgentsDir as resolveSubAgentsDir } from './transcriptPaths';
 import { readSubAgentMeta, type SubAgentMeta } from './subAgentMeta';
 import { TranscriptActivity } from './transcriptActivity';
-import { collectAgentLifecycle, mergeLifecycles, WAITING_SILENCE_MS, type LifecycleEntry } from './agentLifecycle';
-import { isApiRequestLine } from './transcriptRecords';
+import { LifecycleFold, mergeLifecycles, WAITING_SILENCE_MS, type LifecycleEntry } from './agentLifecycle';
+import { IncrementalFiles } from './transcriptReader';
+import { lazyParse } from './lazyParse';
 import {
-  collectWorkflowDispatches,
+  WorkflowDispatchFold,
   listWorkflowAgentFiles,
   listWorkflowRunIds,
   readWorkflowJournal,
@@ -193,48 +194,6 @@ export function detectPendingQuestions(lines: string[], skipSidechain: boolean):
   return last;
 }
 
-// Varredura unica que alimenta detectAwaitingInput e detectPendingQuestions ao
-// mesmo tempo — listSessionDetail() rodava as duas em passes separadas sobre o
-// MESMO mainLines (mais collectDispatches, ate 3 JSON.parse por linha), custo
-// que se paga a cada 10s de polling e a cada evento do watcher. Mantem DOIS
-// acumuladores (nao deriva um do outro): um AskUserQuestion malformado conta
-// como pendencia pro awaitingInput mas produz zero itens pro pendingQuestions
-// — semantica que detectAwaitingInput/detectPendingQuestions ja tinham
-// separadamente e que esta funcao preserva.
-function scanPendingWaits(
-  lines: string[],
-  skipSidechain: boolean,
-): { awaitingInput: AwaitingInput | null; pendingQuestions: PendingQuestion[] } {
-  const awaitingPending = new Map<string, AwaitingInput>();
-  const questionsPending = new Map<string, PendingQuestion[]>();
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line) continue;
-    let entry: TranscriptEntry;
-    try { entry = JSON.parse(line) as TranscriptEntry; } catch { continue; }
-    if (skipSidechain && entry.isSidechain) continue;
-    const content = entry.message?.content;
-    if (!Array.isArray(content)) continue;
-    for (const block of content) {
-      if (block?.type === 'tool_use' && typeof block.id === 'string') {
-        if (typeof block.name === 'string' && block.name in WAIT_TOOLS) {
-          awaitingPending.set(block.id, WAIT_TOOLS[block.name]);
-        }
-        const items = pendingItemsFor(block, i);
-        if (items.length > 0) questionsPending.set(block.id, items);
-      } else if (block?.type === 'tool_result' && typeof block.tool_use_id === 'string') {
-        awaitingPending.delete(block.tool_use_id);
-        questionsPending.delete(block.tool_use_id);
-      }
-    }
-  }
-  let awaitingInput: AwaitingInput | null = null;
-  for (const v of awaitingPending.values()) awaitingInput = v;
-  let pendingQuestions: PendingQuestion[] = [];
-  for (const v of questionsPending.values()) pendingQuestions = v;
-  return { awaitingInput, pendingQuestions };
-}
-
 function pendingItemsFor(block: ContentBlock, line: number): PendingQuestion[] {
   if (block.name === 'AskUserQuestion') {
     const raw = block.input?.questions;
@@ -262,8 +221,491 @@ function pendingItemsFor(block: ContentBlock, line: number): PendingQuestion[] {
   return [];
 }
 
+type Parse = () => object | undefined;
+
+function isValidTodo(item: unknown): item is Todo {
+  if (!item || typeof item !== 'object') return false;
+  const t = item as Record<string, unknown>;
+  return typeof t.content === 'string'
+    && typeof t.activeForm === 'string'
+    && typeof t.status === 'string'
+    && VALID_STATUSES.includes(t.status as TodoStatus);
+}
+
+function resolveCreatedTaskId(entry: TranscriptEntry, block: ContentBlock): string | null {
+  const fromResult = entry.toolUseResult?.task?.id;
+  if (typeof fromResult === 'string') return fromResult;
+  if (typeof block.content === 'string') {
+    const match = block.content.match(/Task #(\d+)/);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+// R4: cada leitura de um transcript é um acumulador alimentado linha a linha, só
+// com o que o arquivo cresceu desde a última atualização. A cauda (linha ainda
+// sem '\n') entra numa cópia (clone), nunca no estado guardado. O resultado é o
+// mesmo da varredura do arquivo inteiro.
+
+// As esperas pendentes do main, para o awaitingInput e o pendingQuestions ao
+// mesmo tempo. Mantém DOIS acumuladores (não deriva um do outro): um
+// AskUserQuestion malformado conta como pendência pro awaitingInput mas produz
+// zero itens pro pendingQuestions — a semântica de detectAwaitingInput e
+// detectPendingQuestions, que esta leitura preserva.
+class WaitsFold {
+  private readonly awaiting: Map<string, AwaitingInput>;
+  private readonly questions: Map<string, PendingQuestion[]>;
+
+  constructor(private readonly skipSidechain: boolean, from?: WaitsFold) {
+    this.awaiting = new Map(from?.awaiting);
+    this.questions = new Map(from?.questions);
+  }
+
+  clone(): WaitsFold {
+    return new WaitsFold(this.skipSidechain, this);
+  }
+
+  feed(i: number, parse: Parse): void {
+    const entry = parse() as TranscriptEntry | undefined;
+    if (!entry) return;
+    if (this.skipSidechain && entry.isSidechain) return;
+    const content = entry.message?.content;
+    if (!Array.isArray(content)) return;
+    for (const block of content) {
+      if (block?.type === 'tool_use' && typeof block.id === 'string') {
+        if (typeof block.name === 'string' && block.name in WAIT_TOOLS) {
+          this.awaiting.set(block.id, WAIT_TOOLS[block.name]);
+        }
+        const items = pendingItemsFor(block, i);
+        if (items.length > 0) this.questions.set(block.id, items);
+      } else if (block?.type === 'tool_result' && typeof block.tool_use_id === 'string') {
+        this.awaiting.delete(block.tool_use_id);
+        this.questions.delete(block.tool_use_id);
+      }
+    }
+  }
+
+  result(): { awaitingInput: AwaitingInput | null; pendingQuestions: PendingQuestion[] } {
+    let awaitingInput: AwaitingInput | null = null;
+    for (const v of this.awaiting.values()) awaitingInput = v;
+    let pendingQuestions: PendingQuestion[] = [];
+    for (const v of this.questions.values()) pendingQuestions = v;
+    return { awaitingInput, pendingQuestions };
+  }
+}
+
+// Os disparos do tool Agent: toolUseId -> {label, prompt, result}. `result`
+// reflete o tool_result correspondente: 'none' = ainda rodando; 'completed' =
+// terminou (para disparos em background o tool_result chega na hora — quem
+// decide o fim é o ciclo de vida, ver listSubAgents); 'rejected' = recusado pelo
+// usuário ou morto por erro. `enriched` indica se o transcript recebe o
+// enriquecimento `toolUseResult` (só o transcript principal recebe —
+// transcripts de sub-agents nunca têm esse campo, verificado nos dados reais):
+// quando `enriched`, um tool_result sem `toolUseResult.agentId` NEM
+// `toolUseResult.agent_id` é rejeição; quando não, presença de tool_result já
+// basta para 'completed'. O CLI emite `agentId` para sub-agents comuns e
+// `agent_id` (snake_case) para teammates nomeados despachados em background —
+// os dois formatos coexistem num mesmo ecossistema (visto em transcripts
+// reais), e aceitar só um faz o sub-agent correspondente sumir da árvore
+// silenciosamente.
+class DispatchFold {
+  private readonly out = new Map<string, Dispatch>();
+
+  constructor(private readonly enriched: boolean, from?: DispatchFold) {
+    if (from) for (const [id, d] of from.out) this.out.set(id, { ...d });
+  }
+
+  clone(): DispatchFold {
+    return new DispatchFold(this.enriched, this);
+  }
+
+  result(): Map<string, Dispatch> {
+    return this.out;
+  }
+
+  feed(parse: Parse): void {
+    const entry = parse() as TranscriptEntry | undefined;
+    if (!entry || !isConversationEntry(entry)) return;
+    const content = entry.message?.content;
+    if (!Array.isArray(content)) return;
+    for (const block of content) {
+      if (block?.type === 'tool_use' && block.name === 'Agent' && typeof block.id === 'string') {
+        const name = block.input?.name;
+        const description = block.input?.description;
+        const label = typeof name === 'string' ? name
+          : typeof description === 'string' ? description
+          : undefined;
+        const prompt = block.input?.prompt;
+        this.out.set(block.id, {
+          label,
+          prompt: typeof prompt === 'string' ? prompt : undefined,
+          result: 'none',
+        });
+      }
+      if (block?.type === 'tool_result' && typeof block.tool_use_id === 'string') {
+        const d = this.out.get(block.tool_use_id);
+        if (d) {
+          if (this.enriched) {
+            const result = entry.toolUseResult;
+            const dispatchedId = typeof result?.agentId === 'string' ? result.agentId
+              : typeof result?.agent_id === 'string' ? result.agent_id
+              : null;
+            d.result = dispatchedId !== null ? 'completed' : 'rejected';
+          } else {
+            // Transcripts de sub-agents não recebem o enriquecimento
+            // toolUseResult; um tool_result presente = o aninhado terminou.
+            d.result = 'completed';
+          }
+        }
+      }
+    }
+  }
+}
+
+type TaskState = { content: string; activeForm: string; status: TodoStatus } & TodoExtras;
+interface PendingCreate {
+  content: string; activeForm: string; createLine: number; createdAt?: number; description?: string;
+}
+
+// A lista atual, no esquema que produziu o evento mais recente do transcript.
+// Dois esquemas:
+//   - legado `TodoWrite`: um evento com o snapshot inteiro.
+//   - novo `TaskCreate` / `TaskUpdate` (com `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`):
+//     um stream de eventos — TaskCreate adiciona uma task, TaskUpdate muda uma por id.
+// `listToolUsed`: o transcript chamou alguma ferramenta de lista (mesmo sem
+// snapshot válido).
+class TodosFold {
+  // Esquema da última linha que chamou uma ferramenta de lista: o do primeiro
+  // bloco de lista dela.
+  private schema: 'TodoWrite' | 'Task' | null = null;
+  // O último snapshot do TodoWrite: o último bloco dele, com `todos` em array,
+  // da última linha de conversa que tem um.
+  private snapshot: { raw: unknown[]; updatedAt?: number } | null = null;
+
+  // Os snapshots do TodoWrite em ordem cronológica registram, por `content`:
+  // timings (primeiro in_progress/completed do streak — ver regras de reset no
+  // feedTimings) e a linha da ÚLTIMA transição de status (`sourceLine`), para o
+  // clique "abrir no transcript". Casa por `content` por ser estável a
+  // reordenações da lista entre snapshots. `createdAt` é o primeiro snapshot em
+  // que a task aparece; se ela some e volta, conta a volta.
+  private readonly timings = new Map<string, TodoExtras>();
+  // Fora de `timings`, que é zerado a cada novo streak de status.
+  private readonly created: Map<string, number>;
+  // Último status observado por content — detecta TRANSIÇÕES. 'absent' =
+  // sumiu do snapshot; uma reaparição conta como transição (novo streak).
+  private readonly prevStatus: Map<string, TodoStatus | 'absent'>;
+
+  // O stream do TaskCreate/TaskUpdate.
+  private readonly tasks = new Map<string, TaskState>();
+  private readonly order: string[];
+  // tool_use_id do TaskCreate esperando o tool_result, que revela o id dado.
+  private readonly pendingCreates: Map<string, PendingCreate>;
+  // Maior timestamp entre os eventos válidos do stream (TaskCreate/TaskUpdate).
+  private lastEventTs: number | undefined;
+
+  constructor(private readonly skipSidechain: boolean, from?: TodosFold) {
+    this.created = new Map(from?.created);
+    this.prevStatus = new Map(from?.prevStatus);
+    this.order = from ? [...from.order] : [];
+    this.pendingCreates = new Map(from?.pendingCreates);
+    if (!from) return;
+    this.schema = from.schema;
+    this.snapshot = from.snapshot;
+    this.lastEventTs = from.lastEventTs;
+    for (const [k, v] of from.timings) this.timings.set(k, { ...v });
+    for (const [k, v] of from.tasks) this.tasks.set(k, { ...v });
+  }
+
+  clone(): TodosFold {
+    return new TodosFold(this.skipSidechain, this);
+  }
+
+  feed(line: string, i: number, parse: Parse): void {
+    const hasTodoWrite = line.indexOf('"name":"TodoWrite"') >= 0;
+    if (hasTodoWrite || line.indexOf('"name":"TaskCreate"') >= 0 || line.indexOf('"name":"TaskUpdate"') >= 0) {
+      this.feedSchema(parse);
+    }
+    if (hasTodoWrite) {
+      this.feedSnapshot(parse);
+      this.feedTimings(i, parse);
+    }
+    this.feedTaskStream(i, parse);
+  }
+
+  result(): { parsed: { todos: Todo[]; updatedAt?: number } | null; listToolUsed: boolean } {
+    if (this.schema === 'TodoWrite') {
+      if (!this.snapshot) return { parsed: null, listToolUsed: true };
+      const timings = new Map(this.timings);
+      for (const [content, at] of this.created) timings.set(content, { ...timings.get(content), createdAt: at });
+      const todos = this.snapshot.raw.filter(isValidTodo).map(t => {
+        const timing = timings.get(t.content);
+        // Cópia: o snapshot guardado serve à próxima atualização.
+        return timing ? makeTodo(t.content, t.activeForm, t.status, timing) : { ...t };
+      });
+      return { parsed: { todos, updatedAt: this.snapshot.updatedAt }, listToolUsed: true };
+    }
+    if (this.schema === 'Task') {
+      return {
+        parsed: {
+          todos: this.order.map(id => {
+            const { content, activeForm, status, ...extras } = this.tasks.get(id)!;
+            return makeTodo(content, activeForm, status, extras);
+          }),
+          updatedAt: this.lastEventTs,
+        },
+        listToolUsed: true,
+      };
+    }
+    return { parsed: null, listToolUsed: false };
+  }
+
+  private entryOf(parse: Parse): TranscriptEntry | undefined {
+    const entry = parse() as TranscriptEntry | undefined;
+    if (!entry || (this.skipSidechain && entry.isSidechain)) return undefined;
+    return entry;
+  }
+
+  private feedSchema(parse: Parse): void {
+    const content = this.entryOf(parse)?.message?.content;
+    if (!Array.isArray(content)) return;
+    for (const block of content) {
+      if (block?.type !== 'tool_use') continue;
+      if (block.name === 'TodoWrite') { this.schema = 'TodoWrite'; return; }
+      if (block.name === 'TaskCreate' || block.name === 'TaskUpdate') { this.schema = 'Task'; return; }
+    }
+  }
+
+  private feedSnapshot(parse: Parse): void {
+    const entry = this.entryOf(parse);
+    if (!entry || !isConversationEntry(entry)) return;
+    const content = entry.message?.content;
+    if (!Array.isArray(content)) return;
+    for (let j = content.length - 1; j >= 0; j--) {
+      const block = content[j];
+      const raw = block?.type === 'tool_use' && block.name === 'TodoWrite' ? block.input?.todos : undefined;
+      if (Array.isArray(raw)) {
+        this.snapshot = { raw, updatedAt: parseEpoch(entry.timestamp) };
+        return;
+      }
+    }
+  }
+
+  private feedTimings(i: number, parse: Parse): void {
+    const entry = this.entryOf(parse);
+    if (!entry) return;
+    const ts = parseEpoch(entry.timestamp);
+    if (ts === undefined) return;
+    const content = entry.message?.content;
+    if (!Array.isArray(content)) return;
+    const { timings, created, prevStatus } = this;
+    for (const block of content) {
+      if (block?.type !== 'tool_use' || block.name !== 'TodoWrite') continue;
+      const raw = block.input?.todos;
+      if (!Array.isArray(raw)) continue;
+      const seen = new Set<string>();
+      for (const item of raw) {
+        if (!isValidTodo(item)) continue;
+        seen.add(item.content);
+        const prev = prevStatus.get(item.content);
+        if (prev === undefined || prev === 'absent') created.set(item.content, ts);
+        const changed = prev !== item.status; // task nova/reaparecida também conta
+        if (item.status === 'in_progress') {
+          // Entrou agora em in_progress → novo streak (zera timing anterior).
+          if (prev !== 'in_progress') timings.set(item.content, { startedAt: ts, sourceLine: i });
+        } else if (item.status === 'completed') {
+          const rec = timings.get(item.content) ?? {};
+          if (rec.completedAt === undefined) rec.completedAt = ts;
+          if (changed) rec.sourceLine = i;
+          timings.set(item.content, rec);
+        } else {
+          // pending = ainda não começou nesta rodada (zera timings); guarda a
+          // linha em que ENTROU em pending, mantendo-a enquanto repetir.
+          const kept = changed ? i : timings.get(item.content)?.sourceLine;
+          timings.set(item.content, kept !== undefined ? { sourceLine: kept } : {});
+        }
+        prevStatus.set(item.content, item.status);
+      }
+      // Tasks que sumiram deste snapshot: reaparição futura = novo streak.
+      for (const key of prevStatus.keys()) {
+        if (!seen.has(key)) prevStatus.set(key, 'absent');
+      }
+    }
+  }
+
+  private feedTaskStream(i: number, parse: Parse): void {
+    const entry = this.entryOf(parse);
+    if (!entry || !isConversationEntry(entry)) return;
+    const content = entry.message?.content;
+    if (!Array.isArray(content)) return;
+    const { tasks, order, pendingCreates } = this;
+    const noteEvent = (): void => {
+      const ts = parseEpoch(entry.timestamp);
+      if (ts !== undefined && (this.lastEventTs === undefined || ts > this.lastEventTs)) this.lastEventTs = ts;
+    };
+
+    for (const block of content) {
+      if (block?.type === 'tool_use' && typeof block.id === 'string') {
+        if (block.name === 'TaskCreate') {
+          const subject = block.input?.subject;
+          const activeForm = block.input?.activeForm;
+          if (typeof subject === 'string') {
+            pendingCreates.set(block.id, {
+              content: subject,
+              activeForm: typeof activeForm === 'string' ? activeForm : subject,
+              createLine: i,
+              createdAt: parseEpoch(entry.timestamp),
+              description: taskDescription(block.input?.description, subject),
+            });
+            noteEvent();
+          }
+        } else if (block.name === 'TaskUpdate') {
+          const taskId = block.input?.taskId;
+          const status = block.input?.status;
+          if (typeof taskId === 'string' && status === 'deleted') {
+            // `deleted` remove a tarefa de vez: o TaskList também para de listá-la.
+            noteEvent();
+            if (tasks.delete(taskId)) order.splice(order.indexOf(taskId), 1);
+          } else if (typeof taskId === 'string' && typeof status === 'string'
+              && VALID_STATUSES.includes(status as TodoStatus)) {
+            noteEvent();
+            const t = tasks.get(taskId);
+            if (t) {
+              t.status = status as TodoStatus;
+              t.sourceLine = i;
+              const ts = parseEpoch(entry.timestamp);
+              if (ts !== undefined) {
+                if (status === 'in_progress' && t.startedAt === undefined) t.startedAt = ts;
+                if (status === 'completed' && t.completedAt === undefined) t.completedAt = ts;
+              }
+            }
+          }
+        }
+      } else if (block?.type === 'tool_result' && typeof block.tool_use_id === 'string') {
+        const pending = pendingCreates.get(block.tool_use_id);
+        if (!pending) continue;
+        const taskId = resolveCreatedTaskId(entry, block);
+        if (taskId && !tasks.has(taskId)) {
+          tasks.set(taskId, {
+            content: pending.content,
+            activeForm: pending.activeForm,
+            status: 'pending',
+            sourceLine: pending.createLine,
+            createdAt: pending.createdAt,
+            description: pending.description,
+          });
+          order.push(taskId);
+        }
+        pendingCreates.delete(block.tool_use_id);
+      }
+    }
+  }
+}
+
+// Tudo o que o painel tira de UM transcript, numa leitura só: cada linha passa
+// pelo JSON.parse no máximo uma vez. O principal (`main`) pula o isSidechain,
+// tem o toolUseResult enriquecido e as esperas; o de um sub-agent tem o prompt.
+// Linhas api-request* chegam como '' (todo leitor pula linha vazia), mas contam
+// no índice: ele é o sourceLine do clique "abrir no transcript".
+class TranscriptScan {
+  private lines = 0;
+  // Primeiro user message com content string — é o prompt do sub-agent.
+  private firstPrompt: string | null = null;
+  readonly todos: TodosFold;
+  readonly dispatches: DispatchFold;
+  readonly workflowDispatches: WorkflowDispatchFold;
+  readonly lifecycle: LifecycleFold;
+  readonly waits: WaitsFold | null;
+
+  constructor(private readonly main: boolean, from?: TranscriptScan) {
+    this.todos = from ? from.todos.clone() : new TodosFold(main);
+    this.dispatches = from ? from.dispatches.clone() : new DispatchFold(main);
+    this.workflowDispatches = from ? from.workflowDispatches.clone() : new WorkflowDispatchFold();
+    this.lifecycle = from ? from.lifecycle.clone() : new LifecycleFold();
+    this.waits = from ? from.waits?.clone() ?? null : main ? new WaitsFold(true) : null;
+    if (from) {
+      this.lines = from.lines;
+      this.firstPrompt = from.firstPrompt;
+    }
+  }
+
+  get prompt(): string | null {
+    return this.firstPrompt;
+  }
+
+  feed(line: string): void {
+    const i = this.lines++;
+    if (!line) return;
+    const parse = lazyParse(line);
+    this.todos.feed(line, i, parse);
+    this.dispatches.feed(parse);
+    this.workflowDispatches.feed(line, parse);
+    this.lifecycle.feed(line, parse);
+    this.waits?.feed(i, parse);
+    if (!this.main && this.firstPrompt === null) {
+      const entry = parse() as TranscriptEntry | undefined;
+      const content = entry?.message?.content;
+      if (entry?.type === 'user' && typeof content === 'string') this.firstPrompt = content;
+    }
+  }
+
+  // O que o IncrementalFiles guardou, com a cauda somada numa cópia.
+  static of(view: { state: TranscriptScan; tail: string } | null, main: boolean): TranscriptScan {
+    if (!view) return new TranscriptScan(main);
+    if (view.tail === '') return view.state;
+    const withTail = new TranscriptScan(main, view.state);
+    withTail.feed(view.tail);
+    return withTail;
+  }
+}
+
+// R4: quantas sessões guardam as linhas do principal e o FileInfo dos sub-agents.
+// A aberta e a anterior bastam para ir e voltar no picker sem reler tudo.
+const SESSIONS_KEPT = 2;
+
+// Título de uma linha `ai-title`, ou null.
+function aiTitleOf(line: string): string | null {
+  if (!line || line.indexOf('"type":"ai-title"') < 0) return null;
+  try {
+    const entry = JSON.parse(line) as { type?: string; aiTitle?: unknown };
+    return entry.type === 'ai-title' && typeof entry.aiTitle === 'string' ? entry.aiTitle : null;
+  } catch {
+    return null;
+  }
+}
+
+interface InfoMemo {
+  sessionId: string;
+  size: number;
+  mtimeMs: number;
+  info: FileInfo;
+  listToolUsed: boolean;
+}
+
 export class TodosParser {
   private readonly activity = new TranscriptActivity();
+  // R4: a leitura do transcript principal e a de cada sub-agent, alimentadas só
+  // com o que o arquivo cresceu.
+  private readonly mainFiles = new IncrementalFiles<TranscriptScan>({
+    create: () => new TranscriptScan(true),
+    feed: (scan, line) => scan.feed(line),
+  });
+  private readonly subFiles = new IncrementalFiles<TranscriptScan>({
+    create: () => new TranscriptScan(false),
+    feed: (scan, line) => scan.feed(line),
+  });
+  // R4: o FileInfo de cada sub-agent, por (tamanho, mtime): quem não mudou nem é aberto.
+  private readonly infoMemo = new Map<string, InfoMemo>();
+  // Sessões mais recentes primeiro, com o caminho do principal de cada uma.
+  private readonly recentSessions: { sessionId: string; mainPath: string }[] = [];
+  // R4: o picker pede o título de toda sessão candidata a cada atualização; guarda
+  // só o último ai-title e onde a leitura parou.
+  private readonly titles = new IncrementalFiles<{ title: string | null }>({
+    create: () => ({ title: null }),
+    feed: (state, line) => {
+      const title = aiTitleOf(line);
+      if (title !== null) state.title = title;
+    },
+  });
 
   constructor(private readonly claudeDir: string) {}
 
@@ -293,10 +735,11 @@ export class TodosParser {
     const transcriptPath = this.transcriptPath(sessionId, cwd);
     if (!transcriptPath) return { agents: [], awaitingInput: null, pendingQuestions: [], listToolUsed: false };
 
-    const mainLines = this.readLines(transcriptPath);
+    this.touchSession(sessionId, transcriptPath);
+    const scan = TranscriptScan.of(this.mainFiles.read(transcriptPath), true);
     const agents: AgentTodos[] = [];
 
-    const { parsed: main, listToolUsed: mainUsed } = this.readLastTodosFromLines(mainLines, true);
+    const { parsed: main, listToolUsed: mainUsed } = scan.todos.result();
     if (main) {
       const stat = fs.statSync(transcriptPath);
       agents.push({
@@ -310,9 +753,9 @@ export class TodosParser {
       });
     }
 
-    const subs = this.listSubAgents(sessionId, cwd, mainLines, opts.alive === true, opts.aliveSince, opts.extraLifecycle);
+    const subs = this.listSubAgents(sessionId, cwd, scan, opts.alive === true, opts.aliveSince, opts.extraLifecycle);
     agents.push(...subs.agents);
-    const waits = scanPendingWaits(mainLines, true);
+    const waits = scan.waits!.result();
     return {
       agents,
       awaitingInput: waits.awaitingInput,
@@ -340,32 +783,33 @@ export class TodosParser {
     }
   }
 
+  // O último ai-title do transcript. A cauda (linha sem '\n') é a última linha.
   readSessionTitle(sessionId: string, cwd: string): string | null {
     const transcriptPath = this.transcriptPath(sessionId, cwd);
     if (!transcriptPath) return null;
-    let lines: string[];
-    try {
-      lines = fs.readFileSync(transcriptPath, 'utf-8').split('\n');
-    } catch {
-      return null;
+    const view = this.titles.read(transcriptPath);
+    if (!view) return null;
+    return aiTitleOf(view.tail) ?? view.state.title;
+  }
+
+  // Põe a sessão na frente das recentes e esquece o que as outras guardavam.
+  private touchSession(sessionId: string, mainPath: string): void {
+    const at = this.recentSessions.findIndex(s => s.sessionId === sessionId);
+    if (at >= 0) this.recentSessions.splice(at, 1);
+    this.recentSessions.unshift({ sessionId, mainPath });
+    while (this.recentSessions.length > SESSIONS_KEPT) {
+      const gone = this.recentSessions.pop()!;
+      this.mainFiles.delete(gone.mainPath);
+      for (const [key, memo] of this.infoMemo) {
+        if (memo.sessionId === gone.sessionId) this.forgetSubAgent(key);
+      }
     }
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const line = lines[i];
-      if (!line || line.indexOf('"type":"ai-title"') < 0) continue;
-      try {
-        const entry = JSON.parse(line) as { type?: string; aiTitle?: unknown };
-        if (entry.type === 'ai-title' && typeof entry.aiTitle === 'string') {
-          return entry.aiTitle;
-        }
-      } catch { /* skip malformed line */ }
-    }
-    return null;
   }
 
   private listSubAgents(
     sessionId: string,
     cwd: string,
-    mainLines: string[],
+    main: TranscriptScan,
     sessionAlive: boolean,
     aliveSince: number | undefined,
     extraLifecycle: Map<string, LifecycleEntry> | undefined,
@@ -398,26 +842,18 @@ export class TodosParser {
 
     // Pass 1 — lê cada arquivo uma única vez: prompt, todos, meta e os
     // dispatches de Agent e de Workflow feitos DENTRO daquele transcript (para aninhados).
+    // R4: quem não mudou (mesmo tamanho e mtime) vem do memo, sem reler.
     const infos: FileInfo[] = [];
     let listToolUsed = false;
+    const seenPaths = new Set<string>();
     for (const source of sources) {
-      const lines = this.readLines(source.filePath);
-      let updatedAt = 0;
-      try { updatedAt = fs.statSync(source.filePath).mtimeMs; } catch { /* ignore */ }
-      const { parsed, listToolUsed: used } = this.readLastTodosFromLines(lines, false);
-      if (used) listToolUsed = true;
-      infos.push({
-        agentId: source.agentId,
-        ...(source.runId !== undefined ? { runId: source.runId } : {}),
-        prompt: this.firstUserPrompt(lines),
-        todos: parsed?.todos ?? [],
-        todosUpdatedAt: parsed?.updatedAt,
-        updatedAt,
-        meta: readSubAgentMeta(source.filePath),
-        dispatches: this.collectDispatches(lines, false),
-        workflowDispatches: collectWorkflowDispatches(lines),
-        lifecycle: collectAgentLifecycle(lines),
-      });
+      seenPaths.add(source.filePath);
+      const memo = this.subAgentInfo(sessionId, source);
+      if (memo.listToolUsed) listToolUsed = true;
+      infos.push(memo.info);
+    }
+    for (const [key, memo] of this.infoMemo) {
+      if (memo.sessionId === sessionId && !seenPaths.has(key)) this.forgetSubAgent(key);
     }
 
     // Índice global: toolUseId -> dono do transcript onde a invocação vive.
@@ -433,10 +869,10 @@ export class TodosParser {
         if (!workflowIndex.has(runId)) workflowIndex.set(runId, { ownerAgentId: owner, dispatch: d, ordinal: ord++ });
       }
     };
-    for (const [id, d] of this.collectDispatches(mainLines, true)) {
+    for (const [id, d] of main.dispatches.result()) {
       if (!index.has(id)) index.set(id, { ownerAgentId: sessionId, dispatch: d, ordinal: ord++ });
     }
-    addWorkflowDispatches(sessionId, collectWorkflowDispatches(mainLines));
+    addWorkflowDispatches(sessionId, main.workflowDispatches.result());
     for (const info of infos) {
       for (const [id, d] of info.dispatches) {
         if (!index.has(id)) index.set(id, { ownerAgentId: info.agentId, dispatch: d, ordinal: ord++ });
@@ -451,7 +887,7 @@ export class TodosParser {
     // vida decide, e só com a sessão viva (sem processo, nada roda) — e só o que
     // o processo vivo lançou ou retomou (evento a partir de aliveSince).
     const lifecycle = mergeLifecycles([
-      collectAgentLifecycle(mainLines),
+      main.lifecycle.result(),
       ...infos.map(i => i.lifecycle),
       ...(extraLifecycle ? [extraLifecycle] : []),
     ]);
@@ -655,88 +1091,44 @@ export class TodosParser {
     return out;
   }
 
-  // Varre um transcript e devolve os disparos do tool Agent: toolUseId ->
-  // {label, prompt, result}. `result` reflete o tool_result correspondente:
-  // 'none' = ainda rodando; 'completed' = terminou (para disparos em
-  // background o tool_result chega na hora — quem decide o fim é o ciclo de
-  // vida, ver listSubAgents); 'rejected' = recusado pelo usuário ou morto por
-  // erro. `enriched` indica se o transcript recebe
-  // o enriquecimento `toolUseResult` (só o transcript principal recebe —
-  // transcripts de sub-agents nunca têm esse campo, verificado nos dados
-  // reais): quando `enriched`, um tool_result sem `toolUseResult.agentId`
-  // NEM `toolUseResult.agent_id` é rejeição; quando não, presença de
-  // tool_result já basta para 'completed'. O CLI emite `agentId` para
-  // sub-agents comuns e `agent_id` (snake_case) para teammates nomeados
-  // despachados em background — os dois formatos coexistem num mesmo
-  // ecossistema (visto em transcripts reais), e aceitar só um faz o
-  // sub-agent correspondente sumir da árvore silenciosamente.
-  private collectDispatches(lines: string[], enriched: boolean): Map<string, Dispatch> {
-    const out = new Map<string, Dispatch>();
-    for (const line of lines) {
-      if (!line) continue;
-      let entry: TranscriptEntry;
-      try { entry = JSON.parse(line) as TranscriptEntry; } catch { continue; }
-      if (!isConversationEntry(entry)) continue;
-      const content = entry.message?.content;
-      if (!Array.isArray(content)) continue;
-      for (const block of content) {
-        if (block?.type === 'tool_use' && block.name === 'Agent' && typeof block.id === 'string') {
-          const name = block.input?.name;
-          const description = block.input?.description;
-          const label = typeof name === 'string' ? name
-            : typeof description === 'string' ? description
-            : undefined;
-          const prompt = block.input?.prompt;
-          out.set(block.id, {
-            label,
-            prompt: typeof prompt === 'string' ? prompt : undefined,
-            result: 'none',
-          });
-        }
-        if (block?.type === 'tool_result' && typeof block.tool_use_id === 'string') {
-          const d = out.get(block.tool_use_id);
-          if (d) {
-            if (enriched) {
-              const result = entry.toolUseResult;
-              const dispatchedId = typeof result?.agentId === 'string' ? result.agentId
-                : typeof result?.agent_id === 'string' ? result.agent_id
-                : null;
-              d.result = dispatchedId !== null ? 'completed' : 'rejected';
-            } else {
-              // Transcripts de sub-agents não recebem o enriquecimento
-              // toolUseResult; um tool_result presente = o aninhado terminou.
-              d.result = 'completed';
-            }
-          }
-        }
-      }
+  // O FileInfo de um sub-agent, do memo quando o arquivo não mudou. O meta.json
+  // ausente é procurado de novo: ele pode nascer depois do transcript.
+  private subAgentInfo(sessionId: string, source: { agentId: string; filePath: string; runId?: string }): InfoMemo {
+    let stat: fs.Stats | null = null;
+    try { stat = fs.statSync(source.filePath); } catch { /* lido como vazio, sem memo */ }
+    const hit = this.infoMemo.get(source.filePath);
+    if (stat && hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs && hit.info.runId === source.runId) {
+      if (hit.info.meta === null) hit.info.meta = readSubAgentMeta(source.filePath);
+      return hit;
     }
-    return out;
+    if (!stat) this.subFiles.delete(source.filePath);
+    const scan = stat ? TranscriptScan.of(this.subFiles.read(source.filePath), false) : new TranscriptScan(false);
+    const { parsed, listToolUsed } = scan.todos.result();
+    const memo: InfoMemo = {
+      sessionId,
+      size: stat?.size ?? -1,
+      mtimeMs: stat?.mtimeMs ?? -1,
+      listToolUsed,
+      info: {
+        agentId: source.agentId,
+        ...(source.runId !== undefined ? { runId: source.runId } : {}),
+        prompt: scan.prompt,
+        todos: parsed?.todos ?? [],
+        todosUpdatedAt: parsed?.updatedAt,
+        updatedAt: stat?.mtimeMs ?? 0,
+        meta: readSubAgentMeta(source.filePath),
+        dispatches: scan.dispatches.result(),
+        workflowDispatches: scan.workflowDispatches.result(),
+        lifecycle: scan.lifecycle.result(),
+      },
+    };
+    if (stat) this.infoMemo.set(source.filePath, memo);
+    return memo;
   }
 
-  // Linhas api-request* viram '' (todo leitor pula linha vazia) em vez de sair
-  // do array: o índice da linha é o sourceLine do clique "abrir no transcript".
-  private readLines(filePath: string): string[] {
-    try {
-      return fs.readFileSync(filePath, 'utf-8').split('\n').map(l => (isApiRequestLine(l) ? '' : l));
-    } catch {
-      return [];
-    }
-  }
-
-  // Primeiro user message com content string — é o prompt do sub-agent.
-  private firstUserPrompt(lines: string[]): string | null {
-    for (const line of lines) {
-      if (!line) continue;
-      try {
-        const entry = JSON.parse(line) as TranscriptEntry;
-        if (entry.type === 'user') {
-          const content = entry.message?.content;
-          if (typeof content === 'string') return content;
-        }
-      } catch { /* skip malformed line */ }
-    }
-    return null;
+  private forgetSubAgent(filePath: string): void {
+    this.infoMemo.delete(filePath);
+    this.subFiles.delete(filePath);
   }
 
   // `runAgents`: os agentes de uma run; o nó dela não tem lista própria, mas
@@ -755,262 +1147,4 @@ export class TodosParser {
     return resolveSubAgentsDir(this.claudeDir, sessionId, cwd);
   }
 
-  // Returns the current todo list using whichever schema produced the most
-  // recent event in the transcript. Two schemas are supported:
-  //   - legacy `TodoWrite`: a single event carrying the full snapshot.
-  //   - new `TaskCreate` / `TaskUpdate` (enabled by `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`):
-  //     an event stream — TaskCreate adds one task, TaskUpdate mutates a task by id.
-  // `listToolUsed`: o transcript chamou alguma ferramenta de lista (mesmo
-  // critério do detectSchema, mesmo sem snapshot válido).
-  private readLastTodosFromLines(
-    lines: string[],
-    skipSidechain: boolean,
-  ): { parsed: { todos: Todo[]; updatedAt?: number } | null; listToolUsed: boolean } {
-    if (lines.length === 0) return { parsed: null, listToolUsed: false };
-    const schema = this.detectSchema(lines, skipSidechain);
-    return { parsed: this.readTodosForSchema(lines, skipSidechain, schema), listToolUsed: schema !== null };
-  }
-
-  private readTodosForSchema(
-    lines: string[],
-    skipSidechain: boolean,
-    schema: 'TodoWrite' | 'Task' | null,
-  ): { todos: Todo[]; updatedAt?: number } | null {
-    if (schema === 'TodoWrite') {
-      const snap = this.readLastTodoWriteSnapshot(lines, skipSidechain);
-      if (!snap) return null;
-      const timings = this.extractTodoWriteTimings(lines, skipSidechain);
-      const todos = snap.todos.map(t => {
-        const timing = timings.get(t.content);
-        return timing ? makeTodo(t.content, t.activeForm, t.status, timing) : t;
-      });
-      return { todos, updatedAt: snap.updatedAt };
-    }
-    if (schema === 'Task') return this.readTaskStream(lines, skipSidechain);
-    return null;
-  }
-
-  // Varre os snapshots do TodoWrite em ordem cronológica e registra, por
-  // `content`: timings (primeiro in_progress/completed do streak — ver regras
-  // de reset abaixo) e a linha da ÚLTIMA transição de status (`sourceLine`),
-  // para o clique "abrir no transcript". Casa por `content` por ser estável a
-  // reordenações da lista entre snapshots. `createdAt` é o primeiro snapshot em
-  // que a task aparece; se ela some e volta, conta a volta.
-  private extractTodoWriteTimings(
-    lines: string[],
-    skipSidechain: boolean,
-  ): Map<string, TodoExtras> {
-    const timings = new Map<string, TodoExtras>();
-    // Fora de `timings`, que é zerado a cada novo streak de status.
-    const created = new Map<string, number>();
-    // Último status observado por content — detecta TRANSIÇÕES. 'absent' =
-    // sumiu do snapshot; uma reaparição conta como transição (novo streak).
-    const prevStatus = new Map<string, TodoStatus | 'absent'>();
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (!line || line.indexOf('"name":"TodoWrite"') < 0) continue;
-      let entry: TranscriptEntry;
-      try { entry = JSON.parse(line) as TranscriptEntry; } catch { continue; }
-      if (skipSidechain && entry.isSidechain) continue;
-      const ts = parseEpoch(entry.timestamp);
-      if (ts === undefined) continue;
-      const content = entry.message?.content;
-      if (!Array.isArray(content)) continue;
-      for (const block of content) {
-        if (block?.type !== 'tool_use' || block.name !== 'TodoWrite') continue;
-        const raw = block.input?.todos;
-        if (!Array.isArray(raw)) continue;
-        const seen = new Set<string>();
-        for (const item of raw) {
-          if (!this.isValidTodo(item)) continue;
-          seen.add(item.content);
-          const prev = prevStatus.get(item.content);
-          if (prev === undefined || prev === 'absent') created.set(item.content, ts);
-          const changed = prev !== item.status; // task nova/reaparecida também conta
-          if (item.status === 'in_progress') {
-            // Entrou agora em in_progress → novo streak (zera timing anterior).
-            if (prev !== 'in_progress') timings.set(item.content, { startedAt: ts, sourceLine: i });
-          } else if (item.status === 'completed') {
-            const rec = timings.get(item.content) ?? {};
-            if (rec.completedAt === undefined) rec.completedAt = ts;
-            if (changed) rec.sourceLine = i;
-            timings.set(item.content, rec);
-          } else {
-            // pending = ainda não começou nesta rodada (zera timings); guarda a
-            // linha em que ENTROU em pending, mantendo-a enquanto repetir.
-            const kept = changed ? i : timings.get(item.content)?.sourceLine;
-            timings.set(item.content, kept !== undefined ? { sourceLine: kept } : {});
-          }
-          prevStatus.set(item.content, item.status);
-        }
-        // Tasks que sumiram deste snapshot: reaparição futura = novo streak.
-        for (const key of prevStatus.keys()) {
-          if (!seen.has(key)) prevStatus.set(key, 'absent');
-        }
-      }
-    }
-    for (const [content, at] of created) timings.set(content, { ...timings.get(content), createdAt: at });
-    return timings;
-  }
-
-  private detectSchema(lines: string[], skipSidechain: boolean): 'TodoWrite' | 'Task' | null {
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const line = lines[i];
-      if (!line) continue;
-      const hasTodoWrite = line.indexOf('"name":"TodoWrite"') >= 0;
-      const hasTask = line.indexOf('"name":"TaskCreate"') >= 0 || line.indexOf('"name":"TaskUpdate"') >= 0;
-      if (!hasTodoWrite && !hasTask) continue;
-      try {
-        const entry = JSON.parse(line) as TranscriptEntry;
-        if (skipSidechain && entry.isSidechain) continue;
-        const content = entry.message?.content;
-        if (!Array.isArray(content)) continue;
-        for (const block of content) {
-          if (block?.type !== 'tool_use') continue;
-          if (block.name === 'TodoWrite') return 'TodoWrite';
-          if (block.name === 'TaskCreate' || block.name === 'TaskUpdate') return 'Task';
-        }
-      } catch { /* skip malformed */ }
-    }
-    return null;
-  }
-
-  private readLastTodoWriteSnapshot(
-    lines: string[],
-    skipSidechain: boolean,
-  ): { todos: Todo[]; updatedAt?: number } | null {
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const line = lines[i];
-      if (!line || line.indexOf('"name":"TodoWrite"') < 0) continue;
-      try {
-        const entry = JSON.parse(line) as TranscriptEntry;
-        if (skipSidechain && entry.isSidechain) continue;
-        if (!isConversationEntry(entry)) continue;
-        const content = entry.message?.content;
-        if (!Array.isArray(content)) continue;
-        for (let j = content.length - 1; j >= 0; j--) {
-          const block = content[j];
-          if (block?.type === 'tool_use' && block.name === 'TodoWrite') {
-            const raw = block.input?.todos;
-            if (Array.isArray(raw)) {
-              return { todos: raw.filter(this.isValidTodo), updatedAt: parseEpoch(entry.timestamp) };
-            }
-          }
-        }
-      } catch { /* skip malformed line */ }
-    }
-    return null;
-  }
-
-  private readTaskStream(
-    lines: string[],
-    skipSidechain: boolean,
-  ): { todos: Todo[]; updatedAt?: number } {
-    const tasks = new Map<string, { content: string; activeForm: string; status: TodoStatus } & TodoExtras>();
-    const order: string[] = [];
-    // tool_use_id of TaskCreate awaiting its tool_result, where the assigned id is revealed.
-    const pendingCreates = new Map<string, {
-      content: string; activeForm: string; createLine: number; createdAt?: number; description?: string;
-    }>();
-    // Maior timestamp entre os eventos válidos do stream (TaskCreate/TaskUpdate).
-    let lastEventTs: number | undefined;
-    const noteEvent = (entry: TranscriptEntry): void => {
-      const ts = parseEpoch(entry.timestamp);
-      if (ts !== undefined && (lastEventTs === undefined || ts > lastEventTs)) lastEventTs = ts;
-    };
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (!line) continue;
-      let entry: TranscriptEntry;
-      try { entry = JSON.parse(line) as TranscriptEntry; } catch { continue; }
-      if (skipSidechain && entry.isSidechain) continue;
-      if (!isConversationEntry(entry)) continue;
-      const content = entry.message?.content;
-      if (!Array.isArray(content)) continue;
-
-      for (const block of content) {
-        if (block?.type === 'tool_use' && typeof block.id === 'string') {
-          if (block.name === 'TaskCreate') {
-            const subject = block.input?.subject;
-            const activeForm = block.input?.activeForm;
-            if (typeof subject === 'string') {
-              pendingCreates.set(block.id, {
-                content: subject,
-                activeForm: typeof activeForm === 'string' ? activeForm : subject,
-                createLine: i,
-                createdAt: parseEpoch(entry.timestamp),
-                description: taskDescription(block.input?.description, subject),
-              });
-              noteEvent(entry);
-            }
-          } else if (block.name === 'TaskUpdate') {
-            const taskId = block.input?.taskId;
-            const status = block.input?.status;
-            if (typeof taskId === 'string' && status === 'deleted') {
-              // `deleted` remove a tarefa de vez: o TaskList também para de listá-la.
-              noteEvent(entry);
-              if (tasks.delete(taskId)) order.splice(order.indexOf(taskId), 1);
-            } else if (typeof taskId === 'string' && typeof status === 'string'
-                && VALID_STATUSES.includes(status as TodoStatus)) {
-              noteEvent(entry);
-              const t = tasks.get(taskId);
-              if (t) {
-                t.status = status as TodoStatus;
-                t.sourceLine = i;
-                const ts = parseEpoch(entry.timestamp);
-                if (ts !== undefined) {
-                  if (status === 'in_progress' && t.startedAt === undefined) t.startedAt = ts;
-                  if (status === 'completed' && t.completedAt === undefined) t.completedAt = ts;
-                }
-              }
-            }
-          }
-        } else if (block?.type === 'tool_result' && typeof block.tool_use_id === 'string') {
-          const pending = pendingCreates.get(block.tool_use_id);
-          if (!pending) continue;
-          const taskId = this.resolveCreatedTaskId(entry, block);
-          if (taskId && !tasks.has(taskId)) {
-            tasks.set(taskId, {
-              content: pending.content,
-              activeForm: pending.activeForm,
-              status: 'pending',
-              sourceLine: pending.createLine,
-              createdAt: pending.createdAt,
-              description: pending.description,
-            });
-            order.push(taskId);
-          }
-          pendingCreates.delete(block.tool_use_id);
-        }
-      }
-    }
-
-    return {
-      todos: order.map(id => {
-        const { content, activeForm, status, ...extras } = tasks.get(id)!;
-        return makeTodo(content, activeForm, status, extras);
-      }),
-      updatedAt: lastEventTs,
-    };
-  }
-
-  private resolveCreatedTaskId(entry: TranscriptEntry, block: ContentBlock): string | null {
-    const fromResult = entry.toolUseResult?.task?.id;
-    if (typeof fromResult === 'string') return fromResult;
-    if (typeof block.content === 'string') {
-      const match = block.content.match(/Task #(\d+)/);
-      if (match) return match[1];
-    }
-    return null;
-  }
-
-  private isValidTodo(item: unknown): item is Todo {
-    if (!item || typeof item !== 'object') return false;
-    const t = item as Record<string, unknown>;
-    return typeof t.content === 'string'
-      && typeof t.activeForm === 'string'
-      && typeof t.status === 'string'
-      && VALID_STATUSES.includes(t.status as TodoStatus);
-  }
 }
