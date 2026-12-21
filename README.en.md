@@ -30,7 +30,7 @@
 
 ![Claude Todos panel updating live during a Claude Code session](screenshots/panel-live-during-smoke-test.png)
 
-The **Claude Todos** panel (Activity Bar, on the left) reads the transcripts Claude Code already writes to disk — no proxy, no API — and reflects everything in real time as the agent works.
+The **Claude Todos** panel (Activity Bar, on the left) reads the transcripts Claude Code already writes to disk — no proxy, no API — and reflects everything in real time as the agent works. Each refresh reads only what each transcript gained, so sessions with hundreds of sub-agents and transcripts above 512 MB stay light.
 
 It does not matter **where** `claude` is running: VSCode's integrated terminal, any external terminal (Windows Terminal, iTerm, gnome-terminal), or the Claude Code CLI in a separate window. As long as the session's working directory matches the workspace open in VSCode, the panel reflects it.
 

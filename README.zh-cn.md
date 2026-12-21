@@ -32,7 +32,7 @@
 
 ![Claude Todos 面板在 Claude Code 会话期间实时更新](screenshots/panel-live-during-smoke-test.png)
 
-**Claude Todos** 面板（位于左侧活动栏）读取 Claude Code 已经写入磁盘的对话记录 — 无需代理、无需 API — 并在智能体工作时实时反映所有内容。
+**Claude Todos** 面板（位于左侧活动栏）读取 Claude Code 已经写入磁盘的对话记录 — 无需代理、无需 API — 并在智能体工作时实时反映所有内容。每次刷新只读取每个对话记录新增的部分，因此有数百个子智能体的会话和超过 512 MB 的对话记录也不会拖慢面板。
 
 `claude` 在**哪里**运行并不重要：可以是 VSCode 的集成终端、任何外部终端（Windows Terminal、iTerm、gnome-terminal），或者在单独窗口中运行的 Claude Code CLI。只要会话的工作目录与 VSCode 中打开的工作区一致，面板就会反映出来。
 

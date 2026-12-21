@@ -32,7 +32,7 @@
 
 ![Claude Todos 面板在 Claude Code 工作階段期間即時更新](screenshots/panel-live-during-smoke-test.png)
 
-**Claude Todos** 面板（位於左側活動列）讀取 Claude Code 已經寫入磁碟的對話記錄 — 無需代理、無需 API — 並在智慧體工作時即時反映所有內容。
+**Claude Todos** 面板（位於左側活動列）讀取 Claude Code 已經寫入磁碟的對話記錄 — 無需代理、無需 API — 並在智慧體工作時即時反映所有內容。每次更新只讀取每個對話記錄新增的部分，因此有數百個子智慧體的工作階段和超過 512 MB 的對話記錄也不會拖慢面板。
 
 `claude` 在**哪裡**執行並不重要：可以是 VSCode 的內建終端機、任何外部終端機（Windows Terminal、iTerm、gnome-terminal），或是在獨立視窗中執行的 Claude Code CLI。只要工作階段的工作目錄與 VSCode 中開啟的工作區一致，面板就會反映出來。
 

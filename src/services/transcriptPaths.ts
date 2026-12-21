@@ -50,6 +50,42 @@ export function agentFilePath(claudeDir: string, sessionId: string, cwd: string,
   return null;
 }
 
+// O agentFilePath de muitos agentes da mesma sessão, com cada pasta listada uma
+// vez só (R4: numa sessão de 400 agentes eram centenas de existsSync por
+// atualização). Mesma resposta: subagents/ primeiro, depois as runs na ordem do
+// readdir. A listagem é a da criação do resolvedor.
+export function agentFileResolver(claudeDir: string, sessionId: string, cwd: string): (agentId: string) => string | null {
+  const dir = subAgentsDir(claudeDir, sessionId, cwd);
+  let direct: Set<string> | null = null;
+  let inRuns: Map<string, string> | null = null;
+  return agentId => {
+    if (!SAFE_SESSION_ID.test(agentId) || !dir) return null;
+    const name = `agent-${agentId}.jsonl`;
+    direct ??= new Set(namesIn(dir));
+    if (direct.has(name)) return path.join(dir, name);
+    inRuns ??= runFiles(dir);
+    return inRuns.get(name) ?? null;
+  };
+}
+
+function namesIn(dir: string): string[] {
+  try { return fs.readdirSync(dir); } catch { return []; }
+}
+
+function runFiles(dir: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const root = path.join(dir, 'workflows');
+  let runs: fs.Dirent[];
+  try { runs = fs.readdirSync(root, { withFileTypes: true }); } catch { return out; }
+  for (const run of runs) {
+    if (!run.isDirectory()) continue;
+    for (const name of namesIn(path.join(root, run.name))) {
+      if (!out.has(name)) out.set(name, path.join(root, run.name, name));
+    }
+  }
+  return out;
+}
+
 export function subAgentsDir(claudeDir: string, sessionId: string, cwd: string): string | null {
   if (!SAFE_SESSION_ID.test(sessionId)) return null;
   for (const candidate of cwdCandidates(cwd)) {
