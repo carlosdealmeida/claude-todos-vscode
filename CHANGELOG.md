@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.29.0] - 2026-12-21
 
 ### Fixed
 - **Big sessions no longer slow the panel down.** The panel now reads only what each transcript gained since the last refresh, instead of reading every transcript again. In a session with 409 sub-agents (about 480 MB on disk), a refresh went from about 15 seconds to under half a second, and the first read got faster too. In VS Code this work runs in the same process as the Claude Code extension, so the editor feels it less.
