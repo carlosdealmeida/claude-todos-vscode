@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.26.0] - 2026-12-20
+
+### Added
+- **Workflow runs now show up in the agent tree.** Each run of a Claude Code `Workflow` becomes a node named after the workflow, with the current phase and how many of its agents have finished. Its agents sit inside it with a phase badge, their task list, timing and tokens, and their tokens count in the session table and in the 7-day summary. Clicking one of their tasks opens that agent's transcript.
+
+### Changed
+- **A model the panel doesn't recognize now counts as a 1M window, like Claude Code does.** Before, unknown names (gateways, ARNs) counted against 200K until usage went past it. `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` keeps 200K, and `CLAUDE_CODE_MAX_CONTEXT_TOKENS` sets the window of an unrecognized `claude-*` id.
+
 ## [0.25.0] - 2026-12-05
 
 ### Changed
