@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.26.1] - 2026-12-21
+
+### Fixed
+- **A resumed Workflow run no longer shows as finished while it runs.** Claude Code 2.1.345 can resume a failed run in the same folder, and it keeps the failed run's end file until the new attempt ends. The panel read that file as the end, so the run node and its new agents showed as finished. Now writes to the run after that file mean the run is running again, whether you resumed it from `/workflows` or Claude did.
+
 ## [0.26.0] - 2026-12-20
 
 ### Added
