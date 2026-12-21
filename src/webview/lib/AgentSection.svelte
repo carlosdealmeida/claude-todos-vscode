@@ -136,13 +136,15 @@
   .agent {
     margin-bottom: var(--sp-2);
     border: 1px solid var(--ct-border);
-    border-radius: var(--radius);
+    border-radius: var(--ct-card-radius, var(--radius));
+    background: var(--ct-card-bg, transparent);
+    box-shadow: var(--ct-card-shadow, none);
     overflow: hidden;
     transition: box-shadow 150ms ease;
   }
   /* Faixa de accent à esquerda do card ativo (sem deslocar o conteúdo). Cor quente
      para distinguir do azul da task em carregamento. */
-  .agent.active { box-shadow: inset 2px 0 0 var(--ct-agent-active); }
+  .agent.active { box-shadow: var(--ct-card-active-shadow, inset 2px 0 0 var(--ct-agent-active)); }
   .agent.hist { opacity: 0.5; }
   .header {
     width: 100%;
@@ -199,14 +201,14 @@
     flex: none;
     font-size: 0.72em;
     padding: 1px 6px;
-    border-radius: 8px;
+    border-radius: var(--ct-pill-radius, 8px);
     max-width: 12ch;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--tone);
-    background: color-mix(in srgb, var(--tone) 13%, transparent);
-    border: 1px solid color-mix(in srgb, var(--tone) 40%, transparent);
+    background: var(--ct-pill-bg, color-mix(in srgb, var(--tone) 13%, transparent));
+    border: 1px solid var(--ct-pill-border, color-mix(in srgb, var(--tone) 40%, transparent));
   }
   .tone-explore { --tone: var(--ct-tone-explore); }
   .tone-plan { --tone: var(--ct-tone-plan); }
@@ -217,8 +219,9 @@
     flex: none;
     font-size: 0.68em;
     padding: 1px 6px;
-    border-radius: 8px;
-    border: 1px solid var(--ct-border);
+    border-radius: var(--ct-pill-radius, 8px);
+    border: 1px solid var(--ct-pill-border, var(--ct-border));
+    background: var(--ct-pill-bg, transparent);
     color: var(--ct-muted);
     white-space: nowrap;
   }
@@ -229,10 +232,10 @@
     font-variant-numeric: tabular-nums;
   }
   .badge {
-    background: color-mix(in srgb, var(--ct-run) 22%, var(--ct-badge-bg));
-    color: var(--ct-badge-fg);
+    background: var(--ct-count-bg, color-mix(in srgb, var(--ct-run) 22%, var(--ct-badge-bg)));
+    color: var(--ct-count-fg, var(--ct-badge-fg));
     padding: 1px 7px;
-    border-radius: 10px;
+    border-radius: var(--ct-pill-radius, 10px);
     font-size: 0.82em;
     font-weight: 600;
   }
@@ -264,8 +267,8 @@
     flex-direction: column;
     gap: 2px;
     padding: var(--sp-2);
-    border-radius: 5px;
-    background: color-mix(in srgb, var(--ct-fg) 5%, transparent);
+    border-radius: var(--ct-stat-radius, 5px);
+    background: var(--ct-stat-bg, color-mix(in srgb, var(--ct-fg) 5%, transparent));
   }
   .stat-label {
     display: inline-flex;
@@ -282,8 +285,8 @@
   .stat-cap {
     font-size: 0.72em;
     font-style: italic;
-    color: var(--ct-muted);
-    opacity: 0.75;
+    color: var(--ct-faint, var(--ct-muted));
+    opacity: var(--ct-faint-opacity, 0.75);
   }
   .list {
     list-style: none;

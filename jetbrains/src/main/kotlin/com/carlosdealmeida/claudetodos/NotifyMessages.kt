@@ -15,7 +15,7 @@ object NotifyMessages {
         "bridgeMod.installed", "bridgeMod.uninstalled", "bridgeMod.failed",
         "todo.sourceMissing", "picker.auto", "picker.alive",
         "time.now", "time.minutesAgo", "time.hoursAgo", "time.daysAgo",
-        "theme.action", "theme.classic", "theme.papel", "theme.painel", "theme.terminal", "theme.mission",
+        "theme.action", "theme.classic", "theme.papel", "theme.painel", "theme.terminal", "theme.mission", "theme.newlook",
     )
 
     // Expostos para o teste de paridade: get() faz fallback para en e por isso
@@ -65,6 +65,7 @@ object NotifyMessages {
             "theme.painel" to "Panel",
             "theme.terminal" to "Terminal",
             "theme.mission" to "Mission Control",
+            "theme.newlook" to "NewLook",
         ),
         "pt-br" to mapOf(
             "notify.idle" to "\"{title}\" — aguardando você",
@@ -107,6 +108,7 @@ object NotifyMessages {
             "theme.painel" to "Painel",
             "theme.terminal" to "Terminal",
             "theme.mission" to "Mission Control",
+            "theme.newlook" to "NewLook",
         ),
         "es" to mapOf(
             "notify.idle" to "\"{title}\" — esperándote",
@@ -149,6 +151,7 @@ object NotifyMessages {
             "theme.painel" to "Panel",
             "theme.terminal" to "Terminal",
             "theme.mission" to "Mission Control",
+            "theme.newlook" to "NewLook",
         ),
         "zh-cn" to mapOf(
             "notify.idle" to "“{title}” — 正在等待你",
@@ -191,6 +194,7 @@ object NotifyMessages {
             "theme.painel" to "面板",
             "theme.terminal" to "终端",
             "theme.mission" to "任务控制",
+            "theme.newlook" to "NewLook",
         ),
         "zh-tw" to mapOf(
             "notify.idle" to "「{title}」 — 正在等待你",
@@ -233,6 +237,7 @@ object NotifyMessages {
             "theme.painel" to "面板",
             "theme.terminal" to "終端",
             "theme.mission" to "任務控制",
+            "theme.newlook" to "NewLook",
         ),
     )
 

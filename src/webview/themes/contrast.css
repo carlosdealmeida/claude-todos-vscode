@@ -1,0 +1,69 @@
+/* Alto contraste: vale para qualquer tema (em HC o tema efetivo e o Classico,
+   ver effectiveTheme). Mesmo criterio do VS Code nos temas de alto contraste:
+   - bordas na cor de contraste do tema (--vscode-contrastBorder);
+   - nada de fundo tingido carregando informacao: vira contorno;
+   - hover e contorno tracejado (--vscode-contrastActiveBorder), nao fundo;
+   - texto sem opacidade: o contraste prometido pelo tema vale inteiro.
+   O seletor comeca em :root[data-ct-mode] para vencer o estilo do componente
+   (.classe.svelte-hash). */
+:root[data-ct-mode="hc"] {
+  --ct-border: var(--vscode-contrastBorder, var(--vscode-panel-border));
+  --ct-track: transparent;
+  --ct-hover: transparent;
+  --ct-header-bg: transparent;
+  --ct-code-bg: transparent;
+  --ct-hc-active: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+}
+
+:root[data-ct-mode="hc"] :is(.todo, .header, .session-btn, .toggle, .ring-btn, .led-row, .ghost, .pending-item, .primary, .enable):hover {
+  outline: 1px dashed var(--ct-hc-active);
+  outline-offset: -1px;
+}
+
+:root[data-ct-mode="hc"] :focus-visible {
+  outline: 2px solid var(--vscode-focusBorder, var(--ct-hc-active));
+  outline-offset: -2px;
+}
+
+/* Botoes: o fundo do botao em HC costuma ser o mesmo do painel. */
+:root[data-ct-mode="hc"] :is(.primary, .enable) {
+  border: 1px solid var(--vscode-button-border, var(--vscode-contrastBorder, currentColor));
+}
+
+/* Fundos tingidos que carregam informacao viram contorno. */
+:root[data-ct-mode="hc"] .todo.in-progress {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--ct-run);
+}
+:root[data-ct-mode="hc"] :is(.type-badge, .ctx-badge, .cache-badge) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+:root[data-ct-mode="hc"] .type-badge { border-color: transparent; }
+:root[data-ct-mode="hc"] :is(.badge, .chip) {
+  background: transparent;
+  color: var(--ct-fg);
+  box-shadow: inset 0 0 0 1px var(--ct-border);
+}
+:root[data-ct-mode="hc"] :is(.stat, .awaiting code, .empty code) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--ct-border);
+}
+
+/* Trilhos de barra: sem fundo, a barra vazia precisa de contorno. */
+:root[data-ct-mode="hc"] :is(.ctx-bar, .gb, .cache-stack) {
+  box-shadow: inset 0 0 0 1px var(--ct-border);
+}
+:root[data-ct-mode="hc"] .segs i:not(.done, .run) {
+  box-shadow: inset 0 0 0 1px var(--ct-border);
+}
+
+/* Texto sem opacidade. O que a opacidade dizia passa a outra marca: a task
+   concluida segue riscada, o agente de historico ganha borda tracejada. */
+:root[data-ct-mode="hc"] :is(.completed .label, .stat-cap, .empty, .awaiting-sub, .awaiting-hint, .chevron, .caret, .pending-title) {
+  opacity: 1;
+}
+:root[data-ct-mode="hc"] .agent.hist {
+  opacity: 1;
+  border-style: dashed;
+}

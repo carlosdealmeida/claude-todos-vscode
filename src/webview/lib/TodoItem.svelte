@@ -57,7 +57,7 @@
     align-items: flex-start;
     gap: var(--sp-2);
     padding: 0.35rem var(--sp-2);
-    border-radius: 5px;
+    border-radius: var(--ct-row-radius, 5px);
     line-height: 1.4;
     transition: background 120ms ease;
   }
@@ -80,7 +80,7 @@
     cursor: pointer;
   }
   .todo.in-progress {
-    background: color-mix(in srgb, var(--ct-run) 15%, transparent);
+    background: var(--ct-active-row-bg, color-mix(in srgb, var(--ct-run) 15%, transparent));
   }
   /* Faixa de destaque pulsante no item ativo (desligada por reduced-motion). */
   .todo.in-progress::before {
@@ -117,7 +117,8 @@
   }
   .completed .label {
     text-decoration: line-through;
-    opacity: 0.55;
+    color: var(--ct-done-label, currentColor);
+    opacity: var(--ct-done-opacity, 0.55);
   }
   .in-progress .label {
     font-weight: 600;

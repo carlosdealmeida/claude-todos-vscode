@@ -1,5 +1,5 @@
 // Harness de screenshots: monta a webview REAL com uma bridge de fixture.
-// Parametros pela URL: ?mode=dark|light&theme=<id>&case=<caso>
+// Parametros pela URL: ?mode=dark|light|hc&theme=<id>&case=<caso>
 // A bridge responde ao `ready` com locale, appearance (quando o host ja
 // suporta) e o snapshot do caso.
 import script from '../../site/src/demo/scripts/smoke-test.json';
@@ -11,7 +11,8 @@ import type { ExtensionMessage } from '../../src/types';
 import { LEAK_SENTINEL, caseSnapshot, manyTasksSnapshot, narrowSnapshot, noLiveSnapshot, type ShotCase, type ShotScript } from './cases';
 
 const params = new URLSearchParams(location.search);
-const mode = params.get('mode') === 'light' ? 'light' : 'dark';
+const rawMode = params.get('mode');
+const mode = rawMode === 'light' || rawMode === 'hc' ? rawMode : 'dark';
 const theme = params.get('theme') ?? 'classic';
 const shotCase = (params.get('case') ?? 'live') as ShotCase;
 const shot = script as unknown as ShotScript;
@@ -34,8 +35,27 @@ function checkOnlySnapshot(c: string, s: ShotScript) {
 
 // Simula os dois sinais de modo: a classe que o VS Code poe no body e o
 // data-theme que o theme.css do site usa para trocar as --vscode-*.
-document.documentElement.dataset.theme = mode;
-document.body.classList.add(mode === 'light' ? 'vscode-light' : 'vscode-dark');
+// hc: o tema Dark High Contrast do VS Code, por cima das variaveis do escuro.
+document.documentElement.dataset.theme = mode === 'light' ? 'light' : 'dark';
+document.body.classList.add(mode === 'light' ? 'vscode-light' : mode === 'hc' ? 'vscode-high-contrast' : 'vscode-dark');
+if (mode === 'hc') {
+  const hc = document.createElement('style');
+  hc.textContent = `:root[data-theme] {
+    --vscode-foreground: #ffffff; --vscode-descriptionForeground: #ffffffb3;
+    --vscode-contrastBorder: #6fc3df; --vscode-contrastActiveBorder: #f38518;
+    --vscode-focusBorder: #f38518; --vscode-panel-border: #6fc3df;
+    --vscode-list-hoverBackground: transparent; --vscode-sideBarSectionHeader-background: transparent;
+    --vscode-textBlockQuote-background: transparent; --vscode-textLink-foreground: #21a6ff;
+    --vscode-button-background: #000000; --vscode-button-foreground: #ffffff;
+    --vscode-button-hoverBackground: #000000; --vscode-button-border: #6fc3df;
+    --vscode-badge-background: #000000; --vscode-badge-foreground: #ffffff;
+    --vscode-errorForeground: #f48771; --vscode-charts-blue: #3794ff; --vscode-charts-green: #89d185;
+    --vscode-charts-yellow: #ffd700; --vscode-charts-orange: #f38518; --vscode-charts-red: #f48771;
+    --vscode-progressBar-background: #3794ff; --vscode-testing-iconPassed: #89d185;
+  }
+  html, body { background: #000000; }`;
+  document.head.append(hc);
+}
 
 // O VS Code injeta uma camada de CSS em toda webview (pre/index.html). Aqui ela
 // vai com uma cor-sentinela, que o run.mts procura: fora do Classico, o tema nao

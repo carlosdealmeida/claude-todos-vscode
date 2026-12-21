@@ -29,6 +29,12 @@
   --vscode-charts-orange: #d18616;
   --vscode-charts-red: #f14c4c;
 
+  /* So os temas de alto contraste do VS Code definem estas; o painel so as le
+     em alto contraste (themes/contrast.css), modo que o site nao tem. */
+  --vscode-contrastBorder: transparent;
+  --vscode-contrastActiveBorder: transparent;
+  --vscode-button-border: transparent;
+
   --demo-editor-background: #1e1e1e;
 }
 

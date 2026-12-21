@@ -228,14 +228,16 @@
             "papel",
             "painel",
             "terminal",
-            "mission"
+            "mission",
+            "newlook"
           ],
           "enumDescriptions": [
             "%config.theme.classic%",
             "%config.theme.papel%",
             "%config.theme.painel%",
             "%config.theme.terminal%",
-            "%config.theme.mission%"
+            "%config.theme.mission%",
+            "%config.theme.newlook%"
           ],
           "default": "classic",
           "scope": "application",

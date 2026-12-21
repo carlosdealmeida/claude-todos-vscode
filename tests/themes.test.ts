@@ -52,6 +52,9 @@ describe('traços', () => {
     expect(THEME_TRAITS.terminal).toEqual({ glyphs: 'text', meter: 'ascii', agentStrip: 'none', usageSummary: 'none' });
     expect(THEME_TRAITS.painel).toEqual({ glyphs: 'svg', meter: 'bar', agentStrip: 'rings', usageSummary: 'none' });
   });
+  it('newlook e so CSS: nenhum traco ligado', () => {
+    expect(THEME_TRAITS.newlook).toEqual({ glyphs: 'svg', meter: 'bar', agentStrip: 'none', usageSummary: 'none' });
+  });
   it('mission: LEDs e medidores', () => {
     expect(THEME_TRAITS.mission).toEqual({ glyphs: 'svg', meter: 'bar', agentStrip: 'leds', usageSummary: 'gauges' });
     expect(THEME_TRAITS.classic.usageSummary).toBe('none');

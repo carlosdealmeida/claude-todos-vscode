@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- **A new theme, NewLook, modeled on Claude Code's new look.** Lines and fills come from your editor's text color, cards sit slightly raised with 12px corners, badges are neutral with 6px corners, and the task in progress keeps its color on the stripe and the text instead of a tinted row. Claude's orange marks only the active agent. Pick it with `Claude Todos: Choose Theme` in VS Code or the Theme… button in JetBrains.
+
+### Fixed
+- **High contrast themes are now readable in the panel.** In VS Code's high contrast themes, borders use the editor's contrast color, tinted fills (the task in progress, badges, timing cards, empty bars) become outlines, hover shows a dashed outline like VS Code's own lists, focus is a 2px outline, and no text is faded. Agents from history get a dashed border instead of being dimmed.
+
 ## [0.26.1] - 2026-12-21
 
 ### Fixed

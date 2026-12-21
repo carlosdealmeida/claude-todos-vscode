@@ -4,8 +4,9 @@ import * as path from 'node:path';
 
 const WEBVIEW = path.join(__dirname, '..', '..', 'src', 'webview');
 const THEMES = path.join(WEBVIEW, 'themes');
-// Unicos arquivos onde --vscode-* pode aparecer.
-const VSCODE_ALLOWED = new Set(['tokens.css', 'painel.css']);
+// Unicos arquivos onde --vscode-* pode aparecer. contrast.css segue as cores de
+// contraste do tema do editor; newlook.css deriva tudo do texto dele.
+const VSCODE_ALLOWED = new Set(['tokens.css', 'painel.css', 'newlook.css', 'contrast.css']);
 
 function walk(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -38,8 +39,10 @@ describe('tema Painel', () => {
 });
 
 describe('arquivos de tema', () => {
+  // contrast.css nao e tema: e a camada de alto contraste, por cima de qualquer tema,
+  // e por isso tem regras de componente (contorno no lugar de fundo, sem opacidade).
   it('so declaram custom properties nos seletores permitidos', () => {
-    const themeFiles = fs.readdirSync(THEMES).filter((f) => f.endsWith('.css') && !['tokens.css', 'index.css'].includes(f));
+    const themeFiles = fs.readdirSync(THEMES).filter((f) => f.endsWith('.css') && !['tokens.css', 'index.css', 'contrast.css'].includes(f));
     for (const file of themeFiles) {
       const css = fs.readFileSync(path.join(THEMES, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
       const id = file.replace(/\.css$/, '');
