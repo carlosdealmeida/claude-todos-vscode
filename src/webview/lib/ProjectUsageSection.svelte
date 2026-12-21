@@ -200,7 +200,7 @@
   .cache-label { font-size: 0.9em; }
   .cache-badge {
     padding: 1px 6px;
-    border-radius: 10px;
+    border-radius: var(--ct-pill-radius, 10px);
     font-size: 0.85em;
     font-weight: 600;
   }

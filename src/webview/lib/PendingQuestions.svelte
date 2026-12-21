@@ -54,7 +54,7 @@
     flex: none;
     max-width: 45%;
     padding: 0 4px;
-    border-radius: 3px;
+    border-radius: var(--ct-chip-radius, 3px);
     background: var(--ct-badge-bg);
     color: var(--ct-badge-fg);
     font-size: 0.9em;

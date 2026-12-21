@@ -1,0 +1,60 @@
+/* NewLook: o visual novo da extensao oficial do Claude Code (claudeCode.newLook),
+   trazido para o painel. Sem paleta propria: tudo sai do texto do tema do editor
+   misturado com transparente, como la:
+   - linhas a 11% (fina) e 19% (forte), fundos a 8% (repouso) e 14% (hover);
+   - cartao um degrau acima do fundo, raio de 12px e sombra curta;
+   - selos neutros com raio de 6px; o tipo do agente so colore o texto;
+   - task em andamento com fundo neutro: a cor fica na faixa e no texto;
+   - texto secundario por cor, nao por opacidade;
+   - o laranja da marca so no agente ativo.
+   So color-mix: o oklab(from ...) do oficial pede um Chromium mais novo que o
+   JCEF de alguns IDEs JetBrains. Os tokens --ct-card-*, --ct-pill-* etc. sao
+   pontos de ajuste opcionais dos componentes (os outros temas nao os definem). */
+:root[data-ct-theme="newlook"] {
+  --ct-nl-fg: var(--vscode-foreground);
+  --ct-nl-hairline: color-mix(in srgb, var(--ct-nl-fg) 11%, transparent);
+  --ct-nl-hairline-strong: color-mix(in srgb, var(--ct-nl-fg) 19%, transparent);
+  --ct-nl-fill: color-mix(in srgb, var(--ct-nl-fg) 8%, transparent);
+  --ct-nl-fill-hover: color-mix(in srgb, var(--ct-nl-fg) 14%, transparent);
+  --ct-nl-raised: color-mix(in srgb, var(--ct-nl-fg) 4%, transparent);
+  --ct-nl-quiet: color-mix(in srgb, var(--ct-nl-fg) 62%, transparent);
+
+  --ct-border: var(--ct-nl-hairline);
+  --ct-track: var(--ct-nl-hairline-strong);
+  --ct-hover: var(--ct-nl-fill-hover);
+  --ct-header-bg: transparent;
+  --ct-code-bg: var(--ct-nl-fill);
+  --ct-badge-bg: var(--ct-nl-fill-hover);
+  --ct-badge-fg: var(--ct-nl-fg);
+  --ct-agent-active: #d97757;
+  --radius: 8px;
+
+  --ct-card-bg: var(--ct-nl-raised);
+  --ct-card-radius: 12px;
+  --ct-card-shadow: 0 1px 2px rgb(0 0 0 / 0.16);
+  --ct-card-active-shadow: inset 2px 0 0 var(--ct-agent-active), var(--ct-card-shadow);
+  --ct-stat-bg: var(--ct-nl-fill);
+  --ct-stat-radius: 8px;
+  --ct-row-radius: 6px;
+  --ct-active-row-bg: var(--ct-nl-fill);
+  --ct-pill-radius: 6px;
+  --ct-pill-bg: var(--ct-nl-fill);
+  --ct-pill-border: transparent;
+  --ct-chip-radius: 6px;
+  --ct-count-bg: var(--ct-nl-fill-hover);
+  --ct-count-fg: var(--ct-nl-fg);
+  --ct-control-radius: 6px;
+  --ct-done-label: var(--ct-nl-quiet);
+  --ct-done-opacity: 1;
+  --ct-faint: var(--ct-nl-quiet);
+  --ct-faint-opacity: 1;
+}
+
+/* Claro: o cartao clareia em vez de escurecer, o fundo cai para 6% e a marca
+   usa o laranja do botao, que segura o contraste no branco. */
+:root[data-ct-theme="newlook"][data-ct-mode="light"] {
+  --ct-nl-fill: color-mix(in srgb, var(--ct-nl-fg) 6%, transparent);
+  --ct-nl-raised: color-mix(in srgb, #ffffff 40%, transparent);
+  --ct-card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --ct-agent-active: #c6613f;
+}

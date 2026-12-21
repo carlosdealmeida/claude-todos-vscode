@@ -3,7 +3,7 @@
 // uma copia manual, travada pelo ThemeChoiceTest contra o package.json.
 import type { MessageKey } from './i18n/messages';
 
-export const UI_THEME_IDS = ['classic', 'papel', 'painel', 'terminal', 'mission'] as const;
+export const UI_THEME_IDS = ['classic', 'papel', 'painel', 'terminal', 'mission', 'newlook'] as const;
 export type UiThemeId = (typeof UI_THEME_IDS)[number];
 export const DEFAULT_UI_THEME: UiThemeId = 'classic';
 
@@ -26,6 +26,7 @@ export const THEME_I18N: Record<UiThemeId, { name: MessageKey; desc: MessageKey 
   painel: { name: 'theme.painel', desc: 'theme.painel.desc' },
   terminal: { name: 'theme.terminal', desc: 'theme.terminal.desc' },
   mission: { name: 'theme.mission', desc: 'theme.mission.desc' },
+  newlook: { name: 'theme.newlook', desc: 'theme.newlook.desc' },
 };
 
 // So o que CSS nao resolve. O resto de um tema e token.
@@ -43,4 +44,5 @@ export const THEME_TRAITS: Record<UiThemeId, ThemeTraits> = {
   painel: { ...PLAIN, agentStrip: 'rings' },
   terminal: { ...PLAIN, glyphs: 'text', meter: 'ascii' },
   mission: { ...PLAIN, agentStrip: 'leds', usageSummary: 'gauges' },
+  newlook: PLAIN,
 };

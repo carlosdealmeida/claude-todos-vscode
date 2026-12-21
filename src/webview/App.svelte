@@ -100,7 +100,7 @@
     min-width: 0;
     background: transparent;
     border: 1px solid var(--ct-border);
-    border-radius: 5px;
+    border-radius: var(--ct-control-radius, 5px);
     color: inherit;
     font: inherit;
     padding: 0.2rem var(--sp-2);
@@ -137,7 +137,7 @@
     background: var(--ct-btn-bg);
     color: var(--ct-btn-fg);
     border: 1px solid transparent;
-    border-radius: 5px;
+    border-radius: var(--ct-control-radius, 5px);
     padding: 0.35rem 0.8rem;
     font: inherit;
     cursor: pointer;
@@ -155,7 +155,7 @@
     border: 1px solid var(--ct-border);
     color: inherit;
     padding: 0.25rem 0.4rem;
-    border-radius: 5px;
+    border-radius: var(--ct-control-radius, 5px);
     cursor: pointer;
     transition: background 120ms ease, border-color 120ms ease;
   }

@@ -3,7 +3,8 @@
 //   npm run shots -- --compare   -> grava shots/current/ e compara com o baseline
 //   npm run shots -- --update --themes papel --cases full -> regrava o baseline do que mudou de proposito
 //   Filtros: --themes classic,papel --cases live,full
-// Sem --themes: o Classico e um tema por arquivo de src/webview/themes/. Tema
+// Sem --themes: o Classico e um tema por arquivo de src/webview/themes/ (fora
+// tokens, index e contrast, que valem para todos). Tema
 // registrado que ainda nao tem .css fica de fora ate a task que o cria.
 // Compara byte a byte (mesma maquina, mesmo Chromium => PNG deterministico).
 // Diferenca: lista os arquivos e sai com codigo 1; abrir os dois PNGs lado a lado.
@@ -23,11 +24,12 @@ const listArg = (flag: string, fallback: readonly string[]): readonly string[] =
   args.includes(flag) ? args[args.indexOf(flag) + 1].split(',') : fallback;
 const themesDir = path.join(ROOT, 'src/webview/themes');
 const themeFiles = fs.existsSync(themesDir)
-  ? fs.readdirSync(themesDir).filter((f) => f.endsWith('.css') && !['tokens.css', 'index.css'].includes(f)).map((f) => f.replace(/\.css$/, ''))
+  ? fs.readdirSync(themesDir).filter((f) => f.endsWith('.css') && !['tokens.css', 'index.css', 'contrast.css'].includes(f)).map((f) => f.replace(/\.css$/, ''))
   : [];
 const themes = listArg('--themes', ['classic', ...themeFiles]);
 const cases = listArg('--cases', SHOT_CASES);
-const modes = ['dark', 'light'] as const;
+// Alto contraste so no Classico: em HC todo tema vira o Classico (effectiveTheme).
+const modesOf = (theme: string): readonly string[] => (theme === 'classic' ? ['dark', 'light', 'hc'] : ['dark', 'light']);
 
 // Sem --cases, um tema inteiro seria regravado as cegas, inclusive o que nao era
 // para ter mudado. Rode --compare antes: ele lista o que mudou.
@@ -67,7 +69,7 @@ async function open(ctx: typeof context, theme: string, shotCase: string, mode: 
 }
 for (const theme of themes) {
   for (const shotCase of cases) {
-    for (const mode of modes) {
+    for (const mode of modesOf(theme)) {
       const file = `${theme}-${shotCase}-${mode}.png`;
       const base = path.join(ROOT, 'shots', 'baseline', file);
       if (!compare && !update && fs.existsSync(base)) continue;

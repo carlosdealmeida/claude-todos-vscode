@@ -1493,6 +1493,22 @@ de quem usa.
 Spec: [docs/specs/2026-11-02-temas-design.md](specs/2026-11-02-temas-design.md).
 Plano: [docs/plans/2026-11-02-temas.md](plans/2026-11-02-temas.md).
 
+**NewLook e alto contraste (2026-12-21, no master, ainda sem versão).** A extensão oficial ganhou um
+visual novo (`claudeCode.newLook`, padrão para quem instala desde a 2.1.339). Levantamento do CSS da
+2.1.353: tudo derivado do texto do tema do editor com `color-mix` (linhas a 11% e 19%, fundos a 8% e
+14%), cartões elevados, selos de 6px, status em forma e não só em cor, e ~842 regras de alto contraste.
+- **Tema NewLook** (`newlook`): só tokens, como os outros. Os componentes ganharam pontos de ajuste
+  opcionais (`var(--ct-card-radius, <valor de antes>)` e afins) que nenhum outro tema define; as
+  capturas de todos os temas nos casos com agentes ficaram idênticas byte a byte. Sem `oklab(from …)`,
+  que o JCEF de IDEs mais antigos não entende.
+- **Alto contraste** (`themes/contrast.css`, camada sobre qualquer tema): antes o modo `hc` só caía no
+  Clássico, sem regra nenhuma. Agora bordas em `--vscode-contrastBorder`, fundo tingido vira contorno,
+  hover tracejado, foco de 2px e texto sem opacidade. O harness de capturas ganhou o modo `hc` no
+  Clássico. O JetBrains não detecta alto contraste (o modo sai da luminância do texto): fica para depois.
+- Não trazido: a máscara de três pontos do "rodando" (o anel girando comunica melhor numa lista curta),
+  a fonte do chat (`--vscode-chat-font-*` não existe no JetBrains nem no site) e um estado "esperando
+  você" por agente, que pede dado novo.
+
 ---
 
 ## Robustez (riscos do nosso lado, não features)

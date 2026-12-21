@@ -89,21 +89,22 @@ The `env` key in `settings.json` applies to every Claude Code session, on any mo
 | `claudeTodos.claudeDir` | `""` (auto-detect from `os.homedir()`) | Override the `~/.claude` location. |
 | `claudeTodos.autoInstallHook` | `true` | Show the first-run prompt asking to install the hooks. |
 | `claudeTodos.language` | `auto` | Panel UI language (`auto` \| `en` \| `pt-br` \| `es` \| `zh-cn` \| `zh-tw`). |
-| `claudeTodos.theme` | `classic` | Panel theme (`classic` \| `papel` \| `painel` \| `terminal` \| `mission`). High contrast always uses Classic. |
+| `claudeTodos.theme` | `classic` | Panel theme (`classic` \| `papel` \| `painel` \| `terminal` \| `mission` \| `newlook`). High contrast always uses Classic. |
 | `claudeTodos.notifications` | `true` | Toast when the session goes idle or completes all tasks (window unfocused). |
 | `claudeTodos.activeFolder` | `""` | Multi-root: workspace folder to track; empty = follow the most active session. |
 
 ### Themes
 
-The panel has five themes, each in light and dark to match your editor:
+The panel has six themes, each in light and dark to match your editor:
 
 - **Classic** (default): follows your editor theme, as it always has.
 - **Paper**: calm and spaced, with a single accent color.
 - **Panel**: your editor's blue by role, solid for usage and bright for what's running now, plus a strip of agent rings. Click a ring to open that agent's card.
 - **Terminal**: monospace, with text status and ASCII bars.
 - **Mission Control**: dense, with gauges up top and agents as rows with status lights.
+- **NewLook**: like Claude Code's new look, with lines and fills taken from your editor's text, slightly raised cards and neutral badges.
 
-In VS Code, run `Claude Todos: Choose Theme` for a live preview (Esc cancels) or use the `claudeTodos.theme` setting. In JetBrains, use the Theme… button on the panel title. High contrast always uses Classic.
+In VS Code, run `Claude Todos: Choose Theme` for a live preview (Esc cancels) or use the `claudeTodos.theme` setting. In JetBrains, use the Theme… button on the panel title. High contrast always uses Classic, with borders in your editor's contrast color, outlines instead of tinted fills, and no faded text.
 
 <img src="screenshots/theme-classic-dark.png" width="320" alt="Classic theme, dark"> <img src="screenshots/theme-classic-light.png" width="320" alt="Classic theme, light">
 
@@ -114,6 +115,8 @@ In VS Code, run `Claude Todos: Choose Theme` for a live preview (Esc cancels) or
 <img src="screenshots/theme-terminal-dark.png" width="320" alt="Terminal theme, dark"> <img src="screenshots/theme-terminal-light.png" width="320" alt="Terminal theme, light">
 
 <img src="screenshots/theme-mission-dark.png" width="320" alt="Mission Control theme, dark"> <img src="screenshots/theme-mission-light.png" width="320" alt="Mission Control theme, light">
+
+<img src="screenshots/theme-newlook-dark.png" width="320" alt="NewLook theme, dark"> <img src="screenshots/theme-newlook-light.png" width="320" alt="NewLook theme, light">
 
 ## Privacy and data flow
 
