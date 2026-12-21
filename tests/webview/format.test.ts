@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatCompact, shortModel, modelBadge, contextLevel, cacheLevel, formatDuration, summarizeTiming, completedTaskDurations, agentTotalTokens, agentTypeTone, listStaleness, pendingSummary, limitLabelKey, formatResetTime, bridgeTextKey, statusGlyph, ringDash, agentIcon, usageHeadline, todoSegments, activeBadgeKey, contextCountLabel, contextTitle, workflowProgress, runTokens } from '../../src/webview/format';
+import { formatCompact, shortModel, modelBadge, contextLevel, cacheLevel, formatDuration, summarizeTiming, completedTaskDurations, agentTotalTokens, agentTypeTone, listStaleness, pendingSummary, limitLabelKey, formatResetTime, bridgeTextKey, statusGlyph, ringDash, agentIcon, usageHeadline, todoSegments, activeBadgeKey, contextCountLabel, contextTitle, workflowProgress, runTokens, agentQuiet, formatMinutes, todoTooltip } from '../../src/webview/format';
 import type { AgentTodos, Todo, TodoStatus, AgentUsage, PendingQuestion, ContextUsage } from '../../src/types';
 import { createT } from '../../src/i18n/t';
 
@@ -497,5 +497,85 @@ describe('Workflow: tom, icone, progresso e tokens da run', () => {
     expect(runTokens([usage('z', 9)], ['a', 'b'])).toBeNull();
     expect(runTokens(undefined, ['a'])).toBeNull();
     expect(runTokens([usage('a', 1)], [])).toBeNull();
+  });
+});
+
+describe('formatMinutes', () => {
+  it('shows whole minutes, then hours and minutes, without seconds', () => {
+    expect(formatMinutes(60_000)).toBe('1m');
+    expect(formatMinutes(12 * 60_000 + 59_000)).toBe('12m');
+    expect(formatMinutes(65 * 60_000)).toBe('1h 5m');
+  });
+});
+
+describe('agentQuiet', () => {
+  const NOW = Date.parse('2026-12-21T15:00:00Z');
+  const min = (m: number) => NOW - m * 60_000;
+  const sub = (o: Partial<AgentTodos> = {}) =>
+    ({ isMain: false, status: 'running' as const, updatedAt: min(0), ...o });
+
+  it('says nothing in the first minute of silence', () => {
+    expect(agentQuiet(sub({ updatedAt: NOW - 59_000 }), NOW)).toBeNull();
+  });
+
+  it('is quiet from 1 to 10 minutes', () => {
+    expect(agentQuiet(sub({ updatedAt: min(1) }), NOW)).toEqual({ kind: 'quiet', ms: 60_000 });
+    expect(agentQuiet(sub({ updatedAt: min(9.9) }), NOW)?.kind).toBe('quiet');
+  });
+
+  it('is silent from 10 minutes on', () => {
+    expect(agentQuiet(sub({ updatedAt: min(10) }), NOW)).toEqual({ kind: 'silent', ms: 600_000 });
+  });
+
+  it('a waiting agent is never an alert, and counts from the warning', () => {
+    expect(agentQuiet(sub({ updatedAt: min(40), waitingSince: min(25) }), NOW)).toEqual({ kind: 'waiting', ms: 25 * 60_000 });
+    expect(agentQuiet(sub({ updatedAt: min(5), waitingSince: min(5) }), NOW)?.kind).toBe('waiting');
+    expect(agentQuiet(sub({ updatedAt: min(0.5), waitingSince: min(0.5) }), NOW)).toBeNull();
+  });
+
+  it('leaves out the main agent, finished agents and agents without a write time', () => {
+    expect(agentQuiet(sub({ isMain: true, updatedAt: min(30) }), NOW)).toBeNull();
+    expect(agentQuiet(sub({ status: 'completed', updatedAt: min(30) }), NOW)).toBeNull();
+    expect(agentQuiet(sub({ status: undefined, updatedAt: min(30) }), NOW)).toBeNull();
+    expect(agentQuiet(sub({ updatedAt: 0 }), NOW)).toBeNull();
+  });
+
+  it('a write time in the future says nothing', () => {
+    expect(agentQuiet(sub({ updatedAt: NOW + 3_600_000 }), NOW)).toBeNull();
+  });
+});
+
+describe('todoTooltip', () => {
+  const NOW = Date.parse('2026-12-21T15:00:00Z');
+  const at = (hhmm: string) => Date.parse(`2026-12-21T${hhmm}:00Z`);
+  const t = createT('pt-br');
+  const tip = (todo: Partial<Todo>, clickable = true) =>
+    todoTooltip({ content: 'x', activeForm: 'X', status: 'pending', ...todo } as Todo, { now: NOW, locale: 'pt-br', t, clickable, timeZone: 'UTC' });
+
+  it('lists the times the task has, then the open hint', () => {
+    expect(tip({ status: 'completed', createdAt: at('14:02'), startedAt: at('14:05'), completedAt: at('14:20') }))
+      .toBe('Criada 14:02 · Começou 14:05 · Concluída 14:20\nAbrir no transcript');
+  });
+
+  it('shows only the times that fit the current status', () => {
+    expect(tip({ status: 'in_progress', createdAt: at('14:02'), startedAt: at('14:05'), completedAt: at('14:20') }))
+      .toBe('Criada 14:02 · Começou 14:05\nAbrir no transcript');
+    expect(tip({ status: 'pending', createdAt: at('14:02'), startedAt: at('14:05') }))
+      .toBe('Criada 14:02\nAbrir no transcript');
+  });
+
+  it('puts the date in front of a time from another day', () => {
+    expect(tip({ createdAt: Date.parse('2026-12-20T09:00:00Z') })).toBe('Criada 20/12 09:00\nAbrir no transcript');
+  });
+
+  it('adds the description on its own line', () => {
+    expect(tip({ createdAt: at('14:02'), description: 'Reproduzir com a conta de teste' }))
+      .toBe('Criada 14:02\nReproduzir com a conta de teste\nAbrir no transcript');
+  });
+
+  it('without a source line there is no open hint, and without anything it is empty', () => {
+    expect(tip({ createdAt: at('14:02') }, false)).toBe('Criada 14:02');
+    expect(tip({}, false)).toBe('');
+    expect(tip({})).toBe('Abrir no transcript');
   });
 });

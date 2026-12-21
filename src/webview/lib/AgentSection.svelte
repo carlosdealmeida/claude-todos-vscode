@@ -3,7 +3,8 @@
   import type { AgentTodos } from '../../types';
   import TodoItem from './TodoItem.svelte';
   import Icon from './Icon.svelte';
-  import { summarizeTiming, formatDuration, completedTaskDurations, formatCompact, agentTypeTone, workflowProgress, listStaleness, modelBadge, shortModel, activeBadgeKey } from '../format';
+  import { summarizeTiming, formatDuration, completedTaskDurations, formatCompact, agentTypeTone, workflowProgress, listStaleness, modelBadge, shortModel, activeBadgeKey, agentQuiet, formatMinutes } from '../format';
+  import type { MessageKey } from '../../i18n/messages';
   import { clock } from '../clock.svelte';
   import { todosStore } from '../stores.svelte';
   import { motion } from '../motion.svelte';
@@ -21,6 +22,14 @@
   let progress = $derived(workflowProgress(agent));
 
   let stale = $derived(listStaleness(agent, hasRunningSubAgent, clock.now));
+
+  // Última atividade do sub-agent rodando: texto e explicação de cada caso.
+  const QUIET_TEXT: Record<'quiet' | 'silent' | 'waiting', { text: MessageKey; hint?: MessageKey }> = {
+    quiet: { text: 'agent.lastActivity' },
+    silent: { text: 'agent.silent', hint: 'agent.silentHint' },
+    waiting: { text: 'agent.waiting', hint: 'agent.waitingHint' },
+  };
+  let quiet = $derived(agentQuiet(agent, clock.now));
 
   let counts = $derived({
     total: agent.todos.length,
@@ -100,6 +109,15 @@
     <div class="stale" title={todosStore.t('todos.staleListHint')}>
       <Icon name="clock" size={10} />
       <span>{todosStore.t('todos.staleList', { d: formatDuration(stale) })}</span>
+    </div>
+  {/if}
+
+  {#if quiet}
+    {@const copy = QUIET_TEXT[quiet.kind]}
+    <div class="stale activity" class:alert={quiet.kind === 'silent'} class:explained={copy.hint !== undefined}
+      title={copy.hint !== undefined ? todosStore.t(copy.hint) : undefined}>
+      <Icon name={quiet.kind === 'waiting' ? 'hourglass' : 'clock'} size={10} />
+      <span>{todosStore.t(copy.text, { d: formatMinutes(quiet.ms) })}</span>
     </div>
   {/if}
 
@@ -252,6 +270,10 @@
     cursor: help;
   }
   .stale.progress { font-style: normal; cursor: default; }
+  /* Última atividade: discreta até os 10 min; depois, no tom de alerta do medidor. */
+  .stale.activity { cursor: default; }
+  .stale.activity.explained { cursor: help; }
+  .stale.activity.alert { color: var(--ct-warn); font-style: normal; }
   .timing {
     display: flex;
     gap: var(--sp-2);

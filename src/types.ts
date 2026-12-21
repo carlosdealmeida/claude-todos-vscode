@@ -20,6 +20,9 @@ export interface Todo {
   completedAt?: number;  // epoch ms — 1ª vez observada completed
   sourceLine?: number;   // linha (0-based) no transcript DO AGENTE onde a task
                          // atingiu o status atual; ausente se não determinável
+  createdAt?: number;    // epoch ms — TodoWrite: 1º snapshot em que a task aparece
+                         // (a volta depois de sumir recomeça); TaskCreate: a chamada
+  description?: string;  // só do TaskCreate, quando diz mais que o subject
 }
 
 export interface AgentTodos {
@@ -39,6 +42,9 @@ export interface AgentTodos {
   // agentes terminados / lançados.
   workflow?: { phase?: string; done: number; total: number };
   workflowPhase?: string;  // só nos agentes de uma run do Workflow: a fase deles
+  // Sub-agent rodando que parou esperando o próprio shell ou Monitor: epoch ms do
+  // aviso. Ausente quando ele voltou a gravar depois do aviso.
+  waitingSince?: number;
 }
 
 export interface ModelUsage {

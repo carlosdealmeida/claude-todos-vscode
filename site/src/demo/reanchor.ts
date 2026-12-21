@@ -10,6 +10,7 @@ export function shiftTodo(todo: Todo, deltaMs: number): Todo {
   const out: Todo = { ...todo };
   if (todo.startedAt !== undefined) out.startedAt = todo.startedAt + deltaMs;
   if (todo.completedAt !== undefined) out.completedAt = todo.completedAt + deltaMs;
+  if (todo.createdAt !== undefined) out.createdAt = todo.createdAt + deltaMs;
   return out;
 }
 
@@ -21,6 +22,8 @@ function shiftAgent(agent: AgentTodos, deltaMs: number): AgentTodos {
   };
   const todosUpdatedAt = shift(agent.todosUpdatedAt, deltaMs);
   if (todosUpdatedAt !== undefined) out.todosUpdatedAt = todosUpdatedAt;
+  const waitingSince = shift(agent.waitingSince, deltaMs);
+  if (waitingSince !== undefined) out.waitingSince = waitingSince;
   return out;
 }
 

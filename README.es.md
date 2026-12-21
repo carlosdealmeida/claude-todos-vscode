@@ -16,8 +16,8 @@
 
 ## Qué obtienes
 
-- **Tareas en tiempo real** — cada ítem transiciona `pending → in_progress → completed` conforme el agente trabaja; hacer clic en una tarea abre el transcript en la línea de su último cambio de estado. Si el orquestador deja de actualizar su lista mientras los subagentes siguen corriendo, el panel señala el desfase.
-- **Árbol de agentes en vivo ("mission control")** — main → subagentes → agentes anidados, con badge de tipo (Explore, Plan, general-purpose…), estado y tokens por agente.
+- **Tareas en tiempo real** — cada ítem transiciona `pending → in_progress → completed` conforme el agente trabaja; hacer clic en una tarea abre el transcript en la línea de su último cambio de estado. Si el orquestador deja de actualizar su lista mientras los subagentes siguen corriendo, el panel señala el desfase. Al pasar el mouse sobre una tarea aparece cuándo se creó, empezó y terminó.
+- **Árbol de agentes en vivo ("mission control")** — main → subagentes → agentes anidados, con badge de tipo (Explore, Plan, general-purpose…), estado y tokens por agente. Cada subagente en ejecución muestra su última actividad, con una alerta tras 10 minutos sin escribir en su transcript.
 - **Tiempos por tarea** — duración de cada tarea completada, cronómetro en vivo de la tarea en curso y una estimación (etiquetada) del resto.
 - **Tokens, contexto y caché** — tabla por modelo o por agente, indicador de la ventana de contexto con semáforo y eficiencia de caché (reutilizado × creado × nuevo).
 - **Dashboard "Últimos 7 días"** — uso agregado del proyecto, por modelo y por tipo de agente.
