@@ -95,19 +95,23 @@ export interface WorkflowRunFile {
   workflowName?: string;
   status?: string;
   lastPhase?: string;
+  mtimeMs: number;
 }
 
 export function readWorkflowRunFile(sessionDir: string, runId: string): WorkflowRunFile | null {
   if (!SAFE_SESSION_ID.test(runId)) return null;
+  const file = path.join(sessionDir, 'workflows', `${runId}.json`);
   let parsed: unknown;
+  let mtimeMs: number;
   try {
-    parsed = JSON.parse(fs.readFileSync(path.join(sessionDir, 'workflows', `${runId}.json`), 'utf-8'));
+    parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    mtimeMs = fs.statSync(file).mtimeMs;
   } catch {
     return null;
   }
   if (parsed === null || typeof parsed !== 'object') return null;
   const m = parsed as Record<string, unknown>;
-  const out: WorkflowRunFile = {};
+  const out: WorkflowRunFile = { mtimeMs };
   if (typeof m.workflowName === 'string') out.workflowName = m.workflowName;
   if (typeof m.status === 'string') out.status = m.status;
   if (Array.isArray(m.phases) && m.phases.length > 0) {

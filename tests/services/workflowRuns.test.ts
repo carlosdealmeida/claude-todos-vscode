@@ -97,8 +97,10 @@ describe('workflowRuns', () => {
         runId: 'wf_721693ca-83e', taskId: 'wmxu3poty', workflowName: 'recon-duas-fases',
         status: 'completed', phases: [{ title: 'Escrever' }, { title: 'Resumir' }],
       }));
+      const file = path.join(dir, 'workflows', 'wf_721693ca-83e.json');
       expect(readWorkflowRunFile(dir, 'wf_721693ca-83e')).toEqual({
         workflowName: 'recon-duas-fases', status: 'completed', lastPhase: 'Resumir',
+        mtimeMs: fs.statSync(file).mtimeMs,
       });
     });
 

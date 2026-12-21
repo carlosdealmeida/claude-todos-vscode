@@ -18,6 +18,11 @@ import {
 
 const VALID_STATUSES: TodoStatus[] = ['pending', 'in_progress', 'completed'];
 
+// Numa run que termina normalmente, a pasta dela ainda recebe escrita até ~80 ms
+// depois do run file (medido nas 3 runs do disco). Uma retomada depende de
+// alguém pedir, então começa bem depois disso.
+const RESUME_AFTER_RUN_FILE_MS = 5_000;
+
 function parseEpoch(ts: string | undefined): number | undefined {
   if (!ts) return undefined;
   const ms = Date.parse(ts);
@@ -562,9 +567,18 @@ export class TodosParser {
       // pelo processo vivo e sem passar do silêncio do agente em espera. Sem
       // disparo achado, o journal decide: a run do processo vivo grava o
       // `launched` ao começar, então tem mtime a partir do aliveSince.
-      const launchedAt = dispatch !== undefined ? dispatch.at : updatedAt;
-      const completed = runFile !== null
-        || (dispatch?.taskId !== undefined && ctx.lifecycle.get(dispatch.taskId)?.state === 'stopped')
+      //
+      // Retomada (2.1.345): a run volta na mesma pasta e no mesmo journal, e o
+      // run file da rodada que falhou fica no disco até a rodada nova acabar.
+      // Escrita na pasta da run bem depois do run file é retomada: o run file e
+      // a notificação anterior à última escrita deixam de ser fim, e a escrita
+      // nova vale como lançamento (o `p` do /workflows não grava disparo).
+      const resumed = runFile !== null && updatedAt > runFile.mtimeMs + RESUME_AFTER_RUN_FILE_MS;
+      const stop = dispatch?.taskId !== undefined ? ctx.lifecycle.get(dispatch.taskId) : undefined;
+      const stopped = stop?.state === 'stopped' && (!resumed || stop.at >= updatedAt);
+      const launchedAt = resumed || dispatch === undefined ? updatedAt : dispatch.at;
+      const completed = (runFile !== null && !resumed)
+        || stopped
         || !ctx.sessionAlive
         || (ctx.aliveSince !== undefined && launchedAt < ctx.aliveSince)
         || Date.now() - updatedAt > WAITING_SILENCE_MS;

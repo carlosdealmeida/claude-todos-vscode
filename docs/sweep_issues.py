@@ -37,6 +37,13 @@ Limites de método (aprendidos na varredura 2026-09-05):
     (`precomputed: true`), que escondem o padrão. E listar as subpastas das sessões: o layout dos
     agentes de Workflow (`subagents/workflows/wf_*/`) não estava em issue nenhuma nossa.
   - com ~5 semanas de intervalo, quatro janelas (varredura 2026-12-04: 1.008 candidatos na união).
+  - o volume subiu: 2,5 semanas já pediram quatro janelas, e mesmo assim 14 consultas passaram
+    de 40 resultados em alguma janela (varredura 2026-12-21; 817 candidatos na união). Na
+    próxima, janelas de ~4 dias, ou dividir as consultas largas (`label vscode`, `subagent`,
+    `session`, `context`) por label de área.
+  - linha do CHANGELOG sobre recurso que já lemos pede teste, não leitura: a retomada de Workflow
+    (2.1.345) só virou bug nosso quando rodou de verdade (`claude -p` com `resumeFromRunId`) e o
+    `wf_<id>.json` foi lido a cada segundo durante a rodada nova.
 
 Nota de método: desde o lançamento do Fable 5 (jul/2026) o repositório é dominado por um
 cluster de billing ("usage credits required") com as maiores contagens de reação do período e
@@ -183,6 +190,18 @@ KNOWN = {
     111197, 112011, 111709,                     # R4 (transcripts de GB)
     112874, 106863,                             # R5 (requests fora do transcript)
     111840, 111391, 110924, 108877, 112767, 112440,  # R6
+    # varredura 2026-12-21 (quatro janelas: >12-03, >12-07, >12-12, >12-16)
+    118165, 116327,                             # candidatas a comentário: rate_limits, tokens via gateway
+    117467, 116970, 117146, 116640, 118461, 118558, 117468, 118102,  # item 2 (painel de contexto do desktop)
+    114224,                                     # item 2 (statusline depois de /compact + --resume)
+    116083, 115413, 117433,                     # item 13 (/workflows, árvore aninhada na TUI)
+    115074, 117444, 118522,                     # itens 5 e 14 (sessão rodando)
+    117394, 118618, 117476, 114345, 118256,     # R6 (sub-agent some, trava, shells, mensagens do main)
+    115667, 118502,                             # item 25 (SubagentStart sem prompt, Stop com id trocado)
+    118830,                                     # R4 (512 MiB)
+    117992, 116531, 116529, 118615, 118776, 114196,  # R3 (gravação falha, transcripts apagados)
+    118924, 116365, 116094, 117707,             # R2 (lista atrasada, auto-expand, Code Mode)
+    118855,                                     # item 12 (espanhol)
 }
 
 # (rótulo, query) — todas com repo: e is:issue implícitos
