@@ -1493,7 +1493,7 @@ de quem usa.
 Spec: [docs/specs/2026-11-02-temas-design.md](specs/2026-11-02-temas-design.md).
 Plano: [docs/plans/2026-11-02-temas.md](plans/2026-11-02-temas.md).
 
-**NewLook e alto contraste (2026-12-21, no master, ainda sem versão).** A extensão oficial ganhou um
+**NewLook e alto contraste (2026-12-21, ✅ na 0.27.0).** A extensão oficial ganhou um
 visual novo (`claudeCode.newLook`, padrão para quem instala desde a 2.1.339). Levantamento do CSS da
 2.1.353: tudo derivado do texto do tema do editor com `color-mix` (linhas a 11% e 19%, fundos a 8% e
 14%), cartões elevados, selos de 6px, status em forma e não só em cor, e ~842 regras de alto contraste.

@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.27.0] - 2026-12-21
 
 ### Added
 - **A new theme, NewLook, modeled on Claude Code's new look.** Lines and fills come from your editor's text color, cards sit slightly raised with 12px corners, badges are neutral with 6px corners, and the task in progress keeps its color on the stripe and the text instead of a tinted row. Claude's orange marks only the active agent. Pick it with `Claude Todos: Choose Theme` in VS Code or the Theme… button in JetBrains.
