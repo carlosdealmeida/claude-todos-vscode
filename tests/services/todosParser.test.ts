@@ -1776,6 +1776,103 @@ describe('TodosParser', () => {
         expect(byId(agents, FAROL)!.status).toBe('completed');
       });
     });
+
+    // Retomada (2.1.345): a mesma pasta e o mesmo journal; o wf_<id>.json da
+    // rodada que falhou fica no disco com status failed até a rodada nova acabar.
+    describe('resumed run', () => {
+      const NOW = Date.parse('2026-12-06T12:00:00Z');
+      const TASK2 = 'wkrmlprqr';
+      const at = (iso: string): Date => new Date(Date.parse(iso));
+      beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
+      afterEach(() => { vi.useRealTimers(); });
+
+      const failedNotification = (taskId: string, timestamp: string): object => ({
+        type: 'user', timestamp,
+        message: { role: 'user', content: `<task-notification>\n<task-id>${taskId}</task-id>\n<status>failed</status>\n<summary>Workflow "recon-duas-fases" failed</summary>\n</task-notification>` },
+      });
+      const resumeLaunched = (toolUseId: string, timestamp: string): object => ({
+        type: 'user', timestamp,
+        toolUseResult: { status: 'async_launched', taskId: TASK2, taskType: 'local_workflow', workflowName: 'recon-duas-fases', runId: RUN },
+        message: { content: [{ tool_use_id: toolUseId, type: 'tool_result', content: `Workflow launched in background. Task ID: ${TASK2}` }] },
+      });
+
+      // Rodada 1: farol termina e a run falha às 11:02 (run file + notificação
+      // failed). Rodada 2: trem começa; a pasta da run é gravada em `activity`.
+      function writeResumed(opts: {
+        runFileAt: string; activity: string; mainExtra?: object[]; runFileStatus?: string;
+      }): void {
+        writeMain([
+          workflowToolUse('toolu_W1'), workflowLaunched('toolu_W1', '2026-12-06T11:00:00Z'),
+          failedNotification(TASK, '2026-12-06T11:02:01Z'),
+          ...(opts.mainExtra ?? []),
+        ]);
+        const runDir = writeWorkflowRun('s1', CWD, RUN, {
+          agents: [
+            { agentId: FAROL, meta: workflowMeta('farol') },
+            { agentId: TREM, meta: workflowMeta('trem', 'Resumir') },
+          ],
+          journal: [{ type: 'launched' }, started(FAROL, 'farol'), resultLine(FAROL), started(TREM, 'trem', 'Resumir')],
+          runFile: { ...RUN_FILE, status: opts.runFileStatus ?? 'failed' },
+        });
+        const runFile = path.join(path.dirname(path.dirname(path.dirname(runDir))), 'workflows', `${RUN}.json`);
+        fs.utimesSync(runFile, at(opts.runFileAt), at(opts.runFileAt));
+        for (const f of fs.readdirSync(runDir)) fs.utimesSync(path.join(runDir, f), at(opts.activity), at(opts.activity));
+      }
+
+      it('is running while the resume writes after the failed run file (TUI resume, no new dispatch)', () => {
+        writeResumed({ runFileAt: '2026-12-06T11:02:00Z', activity: '2026-12-06T11:59:00Z' });
+        const agents = list();
+        expect(byId(agents, RUN)!.status).toBe('running');
+        expect(byId(agents, TREM)!.status).toBe('running');
+        expect(byId(agents, FAROL)!.status).toBe('completed');
+      });
+
+      it('is running when resumed by a new Workflow call (new taskId)', () => {
+        writeResumed({
+          runFileAt: '2026-12-06T11:02:00Z', activity: '2026-12-06T11:59:00Z',
+          mainExtra: [workflowToolUse('toolu_W2'), resumeLaunched('toolu_W2', '2026-12-06T11:58:00Z')],
+        });
+        const agents = list();
+        expect(byId(agents, RUN)!.status).toBe('running');
+        expect(byId(agents, TREM)!.status).toBe('running');
+      });
+
+      it('is running after a restart when the resume writes after aliveSince', () => {
+        writeResumed({ runFileAt: '2026-12-06T11:02:00Z', activity: '2026-12-06T11:59:00Z' });
+        const agents = list({ alive: true, aliveSince: Date.parse('2026-12-06T11:30:00Z') });
+        expect(byId(agents, RUN)!.status).toBe('running');
+      });
+
+      it('is completed when the resume notification arrives after the last write', () => {
+        writeResumed({
+          runFileAt: '2026-12-06T11:02:00Z', activity: '2026-12-06T11:59:00Z',
+          mainExtra: [
+            workflowToolUse('toolu_W2'), resumeLaunched('toolu_W2', '2026-12-06T11:58:00Z'),
+            failedNotification(TASK2, '2026-12-06T11:59:30Z'),
+          ],
+        });
+        expect(byId(list(), RUN)!.status).toBe('completed');
+      });
+
+      it('is completed once the run file is rewritten at the end of the resume', () => {
+        writeResumed({ runFileAt: '2026-12-06T11:59:01Z', activity: '2026-12-06T11:59:00Z', runFileStatus: 'completed' });
+        const agents = list();
+        expect(byId(agents, RUN)!.status).toBe('completed');
+        expect(byId(agents, TREM)!.status).toBe('completed');
+      });
+
+      // Medido nas 3 runs do disco: a pasta da run recebe escrita até ~80 ms
+      // depois do run file numa run que terminou normalmente.
+      it('a write a few ms after the run file is the normal end, not a resume', () => {
+        writeResumed({ runFileAt: '2026-12-06T11:59:00.000Z', activity: '2026-12-06T11:59:00.080Z', runFileStatus: 'completed' });
+        expect(byId(list(), RUN)!.status).toBe('completed');
+      });
+
+      it('a resumed run in a dead session is completed', () => {
+        writeResumed({ runFileAt: '2026-12-06T11:02:00Z', activity: '2026-12-06T11:59:00Z' });
+        expect(byId(list({ alive: false }), RUN)!.status).toBe('completed');
+      });
+    });
   });
 });
 

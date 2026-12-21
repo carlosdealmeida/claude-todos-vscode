@@ -108,7 +108,7 @@ restrito ao workspace, a lista `TodoWrite` (main agent + sub-agents) e o uso de 
 
 > ## 🧭 Mudança de cenário — Claude Code 2.1.338 a 2.1.353 (varredura 2026-12-21)
 >
-> - **🐛 Bug nosso, confirmado na 0.26.0: Workflow retomado aparece concluído enquanto roda.** A
+> - **✅ Bug nosso na 0.26.0, corrigido na 0.26.1: Workflow retomado aparecia concluído enquanto roda.** A
 >   2.1.345 trouxe a retomada de Workflow (`p` no `/workflows` ou `resumeFromRunId`), e a 2.1.353
 >   fez a retomada pular os agentes que já terminaram. A retomada usa a mesma pasta `wf_<id>` e o
 >   mesmo journal, mas o `wf_<id>.json` da rodada que falhou continua no disco com `status: failed`
@@ -811,6 +811,11 @@ valendo como backlog.)*
   como fim, e decidem a sessão viva e o silêncio de 30 min. O `collectWorkflowDispatches` já fica com
   o último disparo de cada run. **A verificar:** se o `p` da TUI grava um `tool_use` novo (a medição
   foi pela ferramenta).
+  **✅ Corrigido na 0.26.1 (2026-12-21).** Escrita na pasta da run mais de 5 s depois do run file é
+  retomada (numa run normal a pasta recebe escrita até ~80 ms depois, medido nas 3 runs do disco):
+  o run file deixa de ser fim, a notificação conta só se chegou depois da última escrita, e a escrita
+  nova vale como lançamento para o `aliveSince`. Assim o caso do `p` sem disparo novo fica coberto
+  sem depender do `tool_use`.
 - **Concorrência (varredura 2026-12-21):** a 2.1.339 fez o agent map oficial contar os agentes de
   Workflow ([#112852](https://github.com/anthropics/claude-code/issues/112852) fechada pela equipe), e a TUI passou a aninhar a árvore de sub-agents
   ([#117433](https://github.com/anthropics/claude-code/issues/117433)). Seguem só nossos: fase e
