@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.30.0] - 2026-12-22
 
 ### Added
 - **Each agent's card shows the shells it left running in the background.** A line under the header says "2 background shells · oldest started 12m ago", and hovering lists each command with how long it has been running and when it last wrote any output, so a shell that hangs stands out. Finished, failed and stopped shells leave the line. A shell launched by a sub-agent counts only while that sub-agent runs, since it ends with it; a shell from the main agent counts while the session is open. When the main agent has no task list, its card still appears while it has shells running. Works in VS Code and JetBrains, including sessions started in the terminal.
