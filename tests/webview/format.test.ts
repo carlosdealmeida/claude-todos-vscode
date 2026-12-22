@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { formatCompact, shortModel, modelBadge, contextLevel, cacheLevel, formatDuration, summarizeTiming, completedTaskDurations, agentTotalTokens, agentTypeTone, listStaleness, pendingSummary, limitLabelKey, formatResetTime, bridgeTextKey, statusGlyph, ringDash, agentIcon, usageHeadline, todoSegments, activeBadgeKey, contextCountLabel, contextTitle, workflowProgress, runTokens, agentQuiet, formatMinutes, todoTooltip } from '../../src/webview/format';
-import type { AgentTodos, Todo, TodoStatus, AgentUsage, PendingQuestion, ContextUsage } from '../../src/types';
+import { formatCompact, shortModel, modelBadge, contextLevel, cacheLevel, formatDuration, summarizeTiming, completedTaskDurations, agentTotalTokens, agentTypeTone, listStaleness, pendingSummary, limitLabelKey, formatResetTime, bridgeTextKey, statusGlyph, ringDash, agentIcon, usageHeadline, todoSegments, activeBadgeKey, contextCountLabel, contextTitle, workflowProgress, runTokens, agentQuiet, formatMinutes, todoTooltip, shellsSummary, shellsTooltip, formatReadAt, formatAgo } from '../../src/webview/format';
+import type { AgentTodos, Todo, TodoStatus, AgentUsage, PendingQuestion, ContextUsage, BackgroundShell } from '../../src/types';
 import { createT } from '../../src/i18n/t';
 
 describe('contextCountLabel / contextTitle', () => {
@@ -577,5 +577,65 @@ describe('todoTooltip', () => {
     expect(tip({ createdAt: at('14:02') }, false)).toBe('Criada 14:02');
     expect(tip({}, false)).toBe('');
     expect(tip({})).toBe('Abrir no transcript');
+  });
+});
+
+describe('formatAgo', () => {
+  it('reads "<1m" under a minute and formatMinutes from there', () => {
+    expect(formatAgo(0)).toBe('<1m');
+    expect(formatAgo(59_000)).toBe('<1m');
+    expect(formatAgo(60_000)).toBe('1m');
+    expect(formatAgo(-5_000)).toBe('<1m');
+    expect(formatAgo(90 * 60_000)).toBe('1h 30m');
+  });
+});
+
+describe('background shells line (0.30)', () => {
+  const NOW = Date.parse('2026-12-22T12:00:00Z');
+  const min = (m: number) => NOW - m * 60_000;
+  const shell = (over: Partial<BackgroundShell>): BackgroundShell => ({ id: 'b1', label: 'Roda o build', startedAt: min(12), ...over });
+  const t = createT('pt-br');
+
+  it('no shells, no line', () => {
+    expect(shellsSummary(undefined, NOW, t)).toBeNull();
+    expect(shellsSummary([], NOW, t)).toBeNull();
+  });
+
+  it('one shell, and many with the oldest', () => {
+    expect(shellsSummary([shell({})], NOW, t)).toBe('1 shell em background · há 12m');
+    expect(shellsSummary([shell({ startedAt: min(4) }), shell({ id: 'b2', startedAt: min(30) })], NOW, t))
+      .toBe('2 shells em background · o mais antigo há 30m');
+  });
+
+  it('a shell without launch time does not count as the oldest; all without it reads "<1m"', () => {
+    expect(shellsSummary([shell({ startedAt: 0 }), shell({ id: 'b2', startedAt: min(3) })], NOW, t))
+      .toBe('2 shells em background · o mais antigo há 3m');
+    expect(shellsSummary([shell({ startedAt: 0 })], NOW, t)).toBe('1 shell em background · há <1m');
+  });
+
+  it('the tooltip has one line per shell, with the output time when known, then the hint', () => {
+    const tip = shellsTooltip([
+      shell({ outputAt: NOW - 20_000 }),
+      shell({ id: 'b2', label: 'Espera o CI', startedAt: min(4), outputAt: min(4) }),
+      shell({ id: 'b3', label: '', startedAt: 0 }),
+    ], NOW, t);
+    expect(tip.split('\n')).toEqual([
+      'Roda o build · há 12m · saída há <1m',
+      'Espera o CI · há 4m · saída há 4m',
+      'b3',
+      t('agent.shells.hint'),
+    ]);
+  });
+});
+
+describe('formatReadAt', () => {
+  const NOW = Date.parse('2026-10-05T14:05:00Z');
+  it('today: only the time; another day: date and time apart', () => {
+    expect(formatReadAt('2026-10-05T03:05:00Z', NOW, 'pt-br', 'UTC')).toEqual({ key: 'usage.limitsReadAt', params: { time: '03:05' } });
+    expect(formatReadAt('2026-10-04T03:05:00Z', NOW, 'pt-br', 'UTC')).toEqual({ key: 'usage.limitsReadAtDay', params: { date: '04/10', time: '03:05' } });
+    expect(createT('pt-br')('usage.limitsReadAtDay', { date: '04/10', time: '03:05' })).toBe('lido em 04/10 às 03:05');
+  });
+  it('an invalid date gives null', () => {
+    expect(formatReadAt('nope', NOW, 'en', 'UTC')).toBeNull();
   });
 });

@@ -17,7 +17,7 @@
 ## O que você vê
 
 - **Tasks em tempo real** — cada item transiciona `pending → in_progress → completed` conforme o agente trabalha; clicar numa task abre o transcript na linha da última mudança de status. Se o orquestrador para de atualizar a lista enquanto sub-agents seguem rodando, o painel sinaliza a defasagem. Ao passar o mouse numa task, aparecem a hora em que ela foi criada, começou e terminou.
-- **Árvore de agentes ao vivo ("mission control")** — main → sub-agents → agentes aninhados, com badge de tipo (Explore, Plan, general-purpose…), status e tokens por agente. Cada sub-agent rodando mostra a última atividade, com alerta depois de 10 minutos sem gravar nada no transcript.
+- **Árvore de agentes ao vivo ("mission control")** — main → sub-agents → agentes aninhados, com badge de tipo (Explore, Plan, general-purpose…), status e tokens por agente. Cada sub-agent rodando mostra a última atividade, com alerta depois de 10 minutos sem gravar nada no transcript. Cada agente mostra os shells que deixou rodando em background, com a lista no mouse: há quanto tempo cada um roda e quando escreveu saída pela última vez.
 - **Tempos por task** — duração de cada task concluída, tempo ao vivo da task em andamento e estimativa (rotulada como estimativa) do restante.
 - **Tokens, contexto e cache** — tabela por modelo ou por agente, indicador da janela de contexto com semáforo e eficiência de cache (reaproveitado × criado × novo).
 - **Dashboard "Últimos 7 dias"** — uso agregado do projeto, por modelo e por tipo de agente.
@@ -127,7 +127,7 @@ Esta extensão é **totalmente local**. Nada é enviado para nenhum servidor.
 | `~/.claude/settings.json` | Lido + escrito (só com sua permissão) | Adiciona dois comandos de hook em `hooks.SessionStart` e `hooks.UserPromptSubmit`; quando você clica em **Ativar ferramentas de tasks**, a chave `env.CLAUDE_CODE_ENABLE_TODO_TOOLS`; e, quando você ativa os **Dados exatos**, a pasta do mod em `env.CLAUDE_CODE_PLUGIN_DIRS`. Outros hooks e configurações são preservados; um arquivo inválido nunca é sobrescrito. |
 | `~/.claude/.vscode-todos-bridge/sessions.json` | Escrito pelo script de hook embarcado | Registra `{cwd, sessionId, terminalPid, startedAt}` para a extensão saber qual sessão do Claude pertence a qual janela do VSCode. Limitado a 200 entradas. |
 | `~/.claude/.vscode-todos-bridge/mod/` | Escrito pela extensão (só com sua permissão) | Cópia do mod `todos-panel-bridge` do Claude Code e a data da ativação. Apagada quando você desativa os Dados exatos. |
-| `~/.claude/.vscode-todos-bridge/live/<sessionId>.json` | Escrito pelo mod, dentro do Claude Code | Por sessão: janela de contexto, limites de uso de 5h e 7 dias, fim do último turno e início e fim de cada sub-agent (tipo, descrição, modelo). Nada de custo nem do conteúdo das mensagens. Arquivos com mais de 30 dias são apagados. |
+| `~/.claude/.vscode-todos-bridge/live/<sessionId>.json` | Escrito pelo mod, dentro do Claude Code | Por sessão: janela de contexto, limites de uso de 5h e 7 dias, fim do último turno e o estado de cada sub-agent, rodando ou terminado, com a hora do último evento (tipo, descrição, modelo). Nada de custo nem do conteúdo das mensagens. Arquivos com mais de 30 dias são apagados. |
 | `~/.claude/projects/{cwd-encoded}/…` | Apenas leitura | Transcripts da sessão e dos sub-agents (`.jsonl` + `.meta.json`), gravados pelo próprio Claude Code — fonte das tasks, árvore, tempos e tokens. |
 | `~/.claude/todos/` | Não é tocado | Localização legada do Claude Code 1.x. Ignorada. |
 

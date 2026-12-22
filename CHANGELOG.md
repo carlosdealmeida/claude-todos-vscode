@@ -4,7 +4,17 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.29.0] - 2026-12-21
+## [Unreleased]
+
+### Added
+- **Each agent's card shows the shells it left running in the background.** A line under the header says "2 background shells · oldest started 12m ago", and hovering lists each command with how long it has been running and when it last wrote any output, so a shell that hangs stands out. Finished, failed and stopped shells leave the line. A shell launched by a sub-agent counts only while that sub-agent runs, since it ends with it; a shell from the main agent counts while the session is open. When the main agent has no task list, its card still appears while it has shells running. Works in VS Code and JetBrains, including sessions started in the terminal.
+
+### Fixed
+- **Refresh now rereads the usage limits.** It used to keep the last reading for up to 60 seconds when the file watcher missed a change.
+- **A brief file lock no longer hides the exact data.** When an antivirus or another program held a file of the data bridge for a moment, the panel treated it as invalid until the next write, and could show the bridge as off.
+- **The read time of the usage limits carries the date when it is not from today:** "read on 10/04 at 03:05".
+- **An error drawing part of the panel no longer blanks it.** The panel shows a message with a Refresh button instead, and the session picker stays.
+- **The Enable/Disable button of the data bridge tells screen readers the bridge's current state,** and the install confirmation names the real folder of the mod.
 
 ### Fixed
 - **Big sessions no longer slow the panel down.** The panel now reads only what each transcript gained since the last refresh, instead of reading every transcript again. In a session with 409 sub-agents (about 480 MB on disk), a refresh went from about 15 seconds to under half a second, and the first read got faster too. In VS Code this work runs in the same process as the Claude Code extension, so the editor feels it less.

@@ -86,19 +86,24 @@ export class BridgeModInstaller {
     const markerStat = statOrNull(this.markerPath);
     const key = `${settingsStat?.mtimeMs ?? -1}:${settingsStat?.size ?? -1}|${markerStat?.mtimeMs ?? -1}|${manifestExists}`;
     if (this.statusMemo?.key === key) return this.statusMemo.value;
-    const value = this.readStatus(manifestExists);
-    this.statusMemo = { key, value };
+    const { value, transient } = this.readStatus(manifestExists);
+    // Um erro de leitura passageiro (EBUSY/EPERM) não fica no memo: sem mudança
+    // no settings.json, a chave seguiria a mesma e prenderia o "não instalado".
+    this.statusMemo = transient ? null : { key, value };
     return value;
   }
 
-  private readStatus(manifestExists: boolean): BridgeModStatus {
+  private readStatus(manifestExists: boolean): { value: BridgeModStatus; transient: boolean } {
     let listed = false;
     try {
       listed = this.pluginDirsOf(this.envOf(this.settings.read())).some(d => samePath(d, this.modDir, this.platform));
-    } catch { /* settings.json inválido */ }
-    if (!listed || !manifestExists) return { installed: false };
+    } catch (err) {
+      // settings.json inválido é estável; outro erro de leitura, não.
+      if (!(err instanceof SettingsParseError)) return { value: { installed: false }, transient: true };
+    }
+    if (!listed || !manifestExists) return { value: { installed: false }, transient: false };
     const installedAt = this.readInstalledAt();
-    return { installed: true, ...(installedAt !== undefined ? { installedAt } : {}) };
+    return { value: { installed: true, ...(installedAt !== undefined ? { installedAt } : {}) }, transient: false };
   }
 
   // Lança SettingsParseError quando o settings.json existe e não parseia, ou

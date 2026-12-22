@@ -41,3 +41,5 @@ site/**
 mod/**
 shots/**
 dist-shots/**
+dist/mod/**
+dist/bridge-smoke/**

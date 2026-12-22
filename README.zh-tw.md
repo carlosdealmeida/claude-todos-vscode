@@ -19,7 +19,7 @@
 ## 你能獲得什麼
 
 - **即時任務** — 每個項目隨著智慧體工作從 `pending → in_progress → completed` 轉變；點擊一個任務會在對話記錄中開啟其最後一次狀態變化所在的行。如果協調者在子智慧體仍在執行時停止更新任務清單，面板會標記出這種滯後。將滑鼠停在任務上，會顯示它的建立、開始和完成時間。
-- **即時智慧體樹（「任務指揮中心」）** — 主智慧體 → 子智慧體 → 巢狀智慧體，附帶智慧體類型徽章（Explore、Plan、general-purpose…）、狀態和每個智慧體的權杖數。每個執行中的子智慧體都會顯示最近一次活動；超過 10 分鐘未寫入對話記錄時會發出提醒。
+- **即時智慧體樹（「任務指揮中心」）** — 主智慧體 → 子智慧體 → 巢狀智慧體，附帶智慧體類型徽章（Explore、Plan、general-purpose…）、狀態和每個智慧體的權杖數。每個執行中的子智慧體都會顯示最近一次活動；超過 10 分鐘未寫入對話記錄時會發出提醒。每個智慧體還會顯示它留在背景執行的 shell，滑鼠停留可看到清單：每個已執行多久、最近一次輸出是什麼時候。
 - **每個任務的耗時** — 每個已完成任務的持續時間、進行中任務的即時計時器，以及剩餘部分的（已標註的）預估。
 - **權杖、上下文和快取** — 依模型或依智慧體的表格、附紅綠燈提示的上下文視窗指示器，以及快取效率（重複使用 × 建立 × 新增）。
 - **「最近 7 天」儀表板** — 依模型和依智慧體類型彙總的專案使用情況。
@@ -129,7 +129,7 @@
 | `~/.claude/settings.json` | 讀取 + 寫入（僅在你授權時） | 在 `hooks.SessionStart` 和 `hooks.UserPromptSubmit` 下新增兩個掛鉤命令；當你點擊**開啟任務工具**時，寫入 `env.CLAUDE_CODE_ENABLE_TODO_TOOLS`；當你開啟**精確資料**時，把 mod 資料夾寫入 `env.CLAUDE_CODE_PLUGIN_DIRS`。其他掛鉤和設定會被保留；無效的檔案絕不會被覆寫。 |
 | `~/.claude/.vscode-todos-bridge/sessions.json` | 由內建的掛鉤指令碼寫入 | 記錄 `{cwd, sessionId, terminalPid, startedAt}`，讓擴充功能知道哪個 Claude 工作階段屬於哪個 VSCode 視窗。最多保留 200 筆記錄。 |
 | `~/.claude/.vscode-todos-bridge/mod/` | 由擴充功能寫入（僅在你授權時） | Claude Code mod `todos-panel-bridge` 的副本以及開啟的時間。關閉精確資料時會被刪除。 |
-| `~/.claude/.vscode-todos-bridge/live/<sessionId>.json` | 由 mod 在 Claude Code 內寫入 | 每個工作階段：上下文視窗、5 小時和 7 天的用量限制、最後一輪的結束時間，以及每個子智慧體的開始和結束（類型、描述、模型）。不包含費用和訊息內容。超過 30 天的檔案會被刪除。 |
+| `~/.claude/.vscode-todos-bridge/live/<sessionId>.json` | 由 mod 在 Claude Code 內寫入 | 每個工作階段：上下文視窗、5 小時和 7 天的用量限制、最後一輪的結束時間，以及每個子智慧體的狀態（執行中或已結束，附最後一次事件的時間；類型、描述、模型）。不包含費用和訊息內容。超過 30 天的檔案會被刪除。 |
 | `~/.claude/projects/{cwd-encoded}/…` | 唯讀 | 由 Claude Code 自身寫入的工作階段和子智慧體對話記錄（`.jsonl` + `.meta.json`）— 任務、樹狀結構、耗時和權杖資料的來源。 |
 | `~/.claude/todos/` | 不會被存取 | Claude Code 1.x 的舊版位置，已被忽略。 |
 

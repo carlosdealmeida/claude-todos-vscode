@@ -279,7 +279,7 @@ material para README/divulgação. Comentários já postados com disclosure de a
 | [#116083](https://github.com/anthropics/claude-code/issues/116083) / [#115413](https://github.com/anthropics/claude-code/issues/115413) | abertas, TUI | `/workflows` mostra 0 tokens e 0/N agentes com agentes rodando; custo, ETA e resultado por run | Item 13: o nó de Workflow da 0.26.0 mostra fase, feitos/total e tokens. TUI → não comentar. |
 | [#117433](https://github.com/anthropics/claude-code/issues/117433) | `COMPLETED` | Árvore inteira de sub-agents aninhados no painel de sub-agents (TUI) | O oficial passou a aninhar na TUI. Item 13: menos diferencial. |
 | [#115074](https://github.com/anthropics/claude-code/issues/115074) / [#117444](https://github.com/anthropics/claude-code/issues/117444) / [#118522](https://github.com/anthropics/claude-code/issues/118522) | abertas | Indicador de sessão rodando na lista de sessões do VS Code; desktop sem dizer se a sessão trabalha e quantos agentes tem; sessão com tarefas em background marcada como ociosa | Itens 5 e 14. |
-| [#117394](https://github.com/anthropics/claude-code/issues/117394) / [#118618](https://github.com/anthropics/claude-code/issues/118618) / [#117476](https://github.com/anthropics/claude-code/issues/117476) / [#114345](https://github.com/anthropics/claude-code/issues/114345) | abertas | Sub-agent em background some sem aviso de fim; trava em silêncio; fica "esperando N shells" por dias; pedido de heartbeat visível | R6 e a ideia "última atividade por nó" do item 13. |
+| [#117394](https://github.com/anthropics/claude-code/issues/117394) / [#118618](https://github.com/anthropics/claude-code/issues/118618) / [#117476](https://github.com/anthropics/claude-code/issues/117476) / [#114345](https://github.com/anthropics/claude-code/issues/114345) | abertas | Sub-agent em background some sem aviso de fim; trava em silêncio; fica "esperando N shells" por dias; pedido de heartbeat visível | R6 e a ideia "última atividade por nó" do item 13. Shells que rodam, com a última saída de cada um, no card de quem lançou (item 23; sai na 0.30.0). |
 | [#118256](https://github.com/anthropics/claude-code/issues/118256) | aberta, 3 reações | Sub-agents em background recebem as mensagens que o usuário manda ao main, como attachment `queued_command` com `forwardedIntent: typed` | O nosso ciclo de vida lê `queued_command`, mas só aceita texto de `<task-notification>`; mensagem digitada não casa. Imunes. |
 | [#115667](https://github.com/anthropics/claude-code/issues/115667) | aberta | `SubagentStart` sem o prompt da tarefa; os arquivos do agente de Workflow só nascem depois do hook | Item 25: a ponte não pode ligar o agente de Workflow ao journal no `SubagentStart`; o painel liga pelo disco depois. |
 | [#118502](https://github.com/anthropics/claude-code/issues/118502) | aberta, 2.1.346 | O hook `Stop` recebeu o `session_id` e o `transcript_path` de outra sessão | Item 25 e R3: a ponte grava por `session_id`. Medir se a nossa já recebeu um id trocado. |
@@ -1158,7 +1158,7 @@ valendo como backlog.)*
   background conte como ativa. No mesmo fio, o Paneherd (extensão VS Code) mostra por sessão "Working /
   Needs permission / Has a question / Your turn / Ended", via hooks.
 
-### 23. Background tasks (shells) no painel 🔍 a investigar · backlog comum
+### 23. Background tasks (shells) no painel · ✅ shells no card (2026-12-22, sai na 0.30.0)
 - **Issues (varredura 2026-07-16):** [#75863](https://github.com/anthropics/claude-code/issues/75863)
   (`platform:vscode`, `area:agent-view`) pede painel de "Background Tasks" no VS Code (paridade
   com o desktop) · cluster grande de bugs do painel nativo travado em "Running"
@@ -1224,6 +1224,12 @@ valendo como backlog.)*
 - **Atualização 2026-11-05:** a decisão de posicionamento saiu (a lista é o coração; ver R2 passo 3)
   e o item **deixou de estar bloqueado**: é backlog comum, sem prioridade, só se houver pedido.
   [Spec](specs/2026-11-05-posicionamento-e-ativacao-design.md).
+- **✅ Entregue 2026-12-22 (sai na 0.30.0), em forma reduzida:** uma linha no card de quem lançou
+  ("2 shells em background · o mais antigo há 12m") e, no mouse, cada shell com há quanto tempo roda e
+  a última gravação no arquivo de saída (o heartbeat de #114345). Só os que rodam; o de um sub-agent
+  só enquanto ele roda (16% dos shells de sub-agent nunca recebem notificação de fim, #83627); o
+  principal sem lista ganha card enquanto tem shells. Fora: Monitors, histórico, botão de parar.
+  [Spec](specs/2026-12-22-shells-em-background-e-ponte-design.md).
 
 ### 25. Mods (function hooks) — nova superfície de extensão do Claude Code · ✅ ponte de dados v1 entregue (publicada na 0.20.0)
 - **Origem:** varredura 2026-10-04. A 2.1.287 lançou **Claude Mods** (*"plugins may now modify
@@ -1353,7 +1359,7 @@ valendo como backlog.)*
   - **Instalação** (`src/services/bridgeModInstaller.ts`):
     - `install()` lê o `settings.json`, copia o mod e só então grava: uma escrita de terceiros
       nesse intervalo se perde (reler antes de gravar);
-    - o memo do `status()` guarda o "não instalado" de um erro de leitura passageiro
+    - ✅ (sai na 0.30.0) o memo do `status()` guarda o "não instalado" de um erro de leitura passageiro
       (`EBUSY`/`EPERM`) até o `settings.json` mudar; não memorizar quando o erro não for
       `SettingsParseError`;
     - `status()` exige o `plugin.json`: com a pasta sem manifesto, o `refresh` não repara e o
@@ -1365,11 +1371,11 @@ valendo como backlog.)*
       (inerte, poucos KB), e reativar com o arquivo ainda preso falha com `EPERM` no `rename` até
       o antivírus soltar (erro passageiro, sem estado pela metade).
   - **Leitura, snapshot e painel** (`bridgeLive`, `snapshotService`, `sessionNotifier`, webview):
-    - o botão Atualizar (`claudeTodos.refresh` e a mensagem `refresh` no VS Code, o `getSnapshot`
+    - ✅ (sai na 0.30.0) o botão Atualizar (`claudeTodos.refresh` e a mensagem `refresh` no VS Code, o `getSnapshot`
       do sidecar no JetBrains) não descarta o memo dos limites: com um evento perdido do
       `fs.watch`, mostra até 60 s de limites velhos (um `SessionCore.refresh()` que chame
       `invalidate()` resolve);
-    - um erro de leitura passageiro (`EBUSY`/`EPERM`) num arquivo de `live/` vira "arquivo
+    - ✅ (sai na 0.30.0) um erro de leitura passageiro (`EBUSY`/`EPERM`) num arquivo de `live/` vira "arquivo
       inválido" até a próxima gravação (separar leitura de parse); `schema` diferente de 1 cai no
       mesmo caminho, hoje inalcançável;
     - o cache por mtime e tamanho não vê uma regravação do mesmo tamanho no mesmo tique do relógio
@@ -1380,10 +1386,10 @@ valendo como backlog.)*
     - `bridgeTurnEndedAt` relê o registro de processos que o snapshot já leu;
     - o aviso pela ponte pode sair só no tick de 10 s quando a última linha do transcript e a
       gravação em `live/` caem na mesma janela de 150 ms (aceito pela spec);
-    - sem `<svelte:boundary>` no `App`: outra exceção de render no `UsageTable` ainda derruba o
+    - ✅ (sai na 0.30.0) sem `<svelte:boundary>` no `App`: outra exceção de render no `UsageTable` ainda derruba o
       painel;
-    - "lido às 06/10 03:05" lê mal em pt-BR e es quando a leitura não é de hoje;
-    - o botão do rodapé tem nome acessível só "Ativar"/"Desativar" (falta `aria-describedby` com
+    - ✅ (sai na 0.30.0) "lido às 06/10 03:05" lê mal em pt-BR e es quando a leitura não é de hoje;
+    - ✅ (sai na 0.30.0) o botão do rodapé tem nome acessível só "Ativar"/"Desativar" (falta `aria-describedby` com
       o estado);
     - o `margin-bottom: 0.6rem` do bloco de limites não preserva o respiro de 0.4rem, e o
       `nowrap` de nome e reinício pode espremer a barra numa sidebar estreita.
@@ -1391,13 +1397,13 @@ valendo como backlog.)*
     `bridgeMod.failed` atribui toda falha ao `settings.json`; os comandos aparecem sempre na
     paleta; o rótulo do botão do diálogo (decisão 8) não tem guarda automática; o KDoc do
     `MessageRouter` não lista os pedidos novos.
-  - **Build e release:** `npm run test:watch` quebra num clone novo (falta um `pretest:watch` que
-    gere o módulo do mod); o `--out` do gerador sem valor, ou como `--out=x`, é ignorado em
-    silêncio, resolve relativo à raiz, não limpa o destino e não tem teste; `dist/mod` e
-    `dist/bridge-smoke` podem entrar num `vsce package` local (faltam no `.vscodeignore`); o
+  - **Build e release:** ~~`npm run test:watch` quebra num clone novo (falta um `pretest:watch` que
+    gere o módulo do mod)~~ (o `pretest` já gera; conferido em 2026-12-22); o `--out` do gerador sem valor, ou como `--out=x`, é ignorado em
+    silêncio, resolve relativo à raiz, não limpa o destino e não tem teste; ✅ (sai na 0.30.0) `dist/mod` e
+    `dist/bridge-smoke` podem entrar num `vsce package` local (faltam no `.vscodeignore`); ✅ (sai na 0.30.0) o
     `RELEASING.md` valida o mod depois do `npm version`, e deveria validar antes do bump.
-  - **Docs:** o CHANGELOG e o diálogo de instalação dizem que a pasta `mod/` vai para
-    `CLAUDE_CODE_PLUGIN_DIRS`, mas a entrada real é `mod/claude-todos-bridge`; a linha de `live/`
+  - **Docs:** ✅ (sai na 0.30.0: o diálogo; a entrada antiga do CHANGELOG fica como histórico) o CHANGELOG e o diálogo de instalação dizem que a pasta `mod/` vai para
+    `CLAUDE_CODE_PLUGIN_DIRS`, mas a entrada real é `mod/claude-todos-bridge`; ✅ (sai na 0.30.0) a linha de `live/`
     nos READMEs fala em "início e fim" (o arquivo guarda só o `at` do último evento) e não diz
     que `rateLimits` guarda qualquer `kind`; "apagados após 30 dias" só vale com a extensão
     instalada, e a remoção manual não cita `live/`; a limitação "a ponte não respondeu" não cita

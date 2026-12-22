@@ -70,6 +70,8 @@ export function createDispatcher(
     if (!core) { emit(withId({ ev: 'error', message: 'not initialized' }, cmd.id)); return; }
     switch (cmd.cmd) {
       case 'getSnapshot':
+        // No JetBrains o Atualizar é um getSnapshot.
+        core.refresh();
         emit(withId({ ev: 'snapshot', snapshot: core.buildSnapshot() }, cmd.id));
         break;
       case 'watch':

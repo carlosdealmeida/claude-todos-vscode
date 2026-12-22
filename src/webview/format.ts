@@ -1,4 +1,4 @@
-import type { AgentTodos, Todo, TodoStatus, AgentUsage, PendingQuestion, BridgeStatus, SessionUsage, ContextUsage } from '../types';
+import type { AgentTodos, Todo, TodoStatus, AgentUsage, PendingQuestion, BridgeStatus, SessionUsage, ContextUsage, BackgroundShell } from '../types';
 import type { MessageKey } from '../i18n/messages';
 import type { Locale } from '../i18n/locale';
 
@@ -370,6 +370,52 @@ export function formatResetTime(value: string | number, now: number, locale: Loc
   const time = new Intl.DateTimeFormat(tag, { ...zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
   if (day.format(at) === day.format(now)) return time;
   return `${new Intl.DateTimeFormat(tag, { ...zone, day: '2-digit', month: '2-digit' }).format(at)} ${time}`;
+}
+
+// "lido às 03:05" hoje; "lido em 04/10 às 03:05" em outro dia. null para data inválida.
+export function formatReadAt(
+  value: string | number, now: number, locale: Locale, timeZone?: string,
+): { key: MessageKey; params: Record<string, string> } | null {
+  const at = new Date(value).getTime();
+  if (!Number.isFinite(at)) return null;
+  const tag = INTL_LOCALE[locale] ?? 'en-US';
+  const zone = timeZone !== undefined ? { timeZone } : {};
+  const day = new Intl.DateTimeFormat(tag, { ...zone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const time = new Intl.DateTimeFormat(tag, { ...zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+  if (day.format(at) === day.format(now)) return { key: 'usage.limitsReadAt', params: { time } };
+  const date = new Intl.DateTimeFormat(tag, { ...zone, day: '2-digit', month: '2-digit' }).format(at);
+  return { key: 'usage.limitsReadAtDay', params: { date, time } };
+}
+
+// Tempo decorrido em minutos, com "<1m" abaixo de um minuto.
+export function formatAgo(ms: number): string {
+  return ms < 60_000 ? '<1m' : formatMinutes(ms);
+}
+
+type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
+
+// Linha dos shells em background no card (0.30): quantos e há quanto tempo o
+// mais antigo roda. Um shell sem hora de lançamento não conta para o "mais antigo".
+export function shellsSummary(shells: BackgroundShell[] | undefined, now: number, t: Translate): string | null {
+  if (!shells || shells.length === 0) return null;
+  const starts = shells.map(s => s.startedAt).filter(at => at > 0);
+  const oldest = starts.length > 0 ? now - Math.min(...starts) : 0;
+  const d = formatAgo(oldest);
+  return shells.length === 1
+    ? t('agent.shells.one', { d })
+    : t('agent.shells', { count: shells.length, d });
+}
+
+// Tooltip da linha: um shell por linha (rótulo, há quanto tempo roda, a última
+// saída) e a explicação no fim.
+export function shellsTooltip(shells: BackgroundShell[], now: number, t: Translate): string {
+  const lines = shells.map(s => {
+    const label = s.label !== '' ? s.label : s.id;
+    const parts = [s.startedAt > 0 ? t('agent.shells.item', { label, d: formatAgo(now - s.startedAt) }) : label];
+    if (s.outputAt !== undefined) parts.push(t('agent.shells.output', { d: formatAgo(now - s.outputAt) }));
+    return parts.join(' · ');
+  });
+  return [...lines, t('agent.shells.hint')].join('\n');
 }
 
 // Texto do rodapé da ponte para cada estado.

@@ -10,7 +10,7 @@ export interface ShotScript {
 // Cor que nenhum tema usa: se ela aparecer no painel, a cor do editor vazou.
 export const LEAK_SENTINEL = 'rgb(255, 0, 255)';
 
-export const SHOT_CASES =['live', 'full', 'alert', 'project', 'empty', 'awaiting', 'taskToolsOff', 'taskToolsBanner', 'error'] as const;
+export const SHOT_CASES =['live', 'full', 'alert', 'project', 'empty', 'awaiting', 'taskToolsOff', 'taskToolsBanner', 'error', 'shells'] as const;
 export type ShotCase = (typeof SHOT_CASES)[number];
 
 // O frame mais tardio com uma task em andamento: cobre os tres status.
@@ -131,6 +131,20 @@ export function caseSnapshot(c: ShotCase, script: ShotScript): SessionSnapshot |
             ],
           },
         },
+      };
+    }
+    case 'shells': {
+      // 0.30: o principal sem lista ganha card pelos shells; um sub-agent rodando tem o dele.
+      const [main, a] = base.agents;
+      return {
+        ...base,
+        agents: [
+          { ...main, todos: [], shells: [
+            { id: 'bbuild01', label: 'Roda o build do plugin JetBrains', startedAt: t - 12 * 60_000, outputAt: t - 20_000 },
+            { id: 'bci00001', label: 'Espera o CI do #33', startedAt: t - 4 * 60_000 },
+          ] },
+          { ...a, status: 'running', shells: [{ id: 'bsub0001', label: 'npm run test:watch', startedAt: t - 90_000, outputAt: t - 5_000 }] },
+        ],
       };
     }
     case 'alert':

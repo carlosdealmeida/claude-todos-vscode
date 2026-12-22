@@ -193,6 +193,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (msg.type === 'openPanel') {
       vscode.commands.executeCommand('claudeTodos.openPanel');
     } else if (msg.type === 'refresh') {
+      core.refresh();
       viewProvider.pushSnapshot();
       panelProvider.pushSnapshot();
     } else if (msg.type === 'projectUsage') {
@@ -256,6 +257,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand('claudeTodos.openPanel', () => panelProvider.open()),
     vscode.commands.registerCommand('claudeTodos.refresh', () => {
+      core.refresh();
       viewProvider.pushSnapshot();
       panelProvider.pushSnapshot();
     }),

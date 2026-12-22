@@ -45,6 +45,16 @@ export interface AgentTodos {
   // Sub-agent rodando que parou esperando o próprio shell ou Monitor: epoch ms do
   // aviso. Ausente quando ele voltou a gravar depois do aviso.
   waitingSince?: number;
+  // Shells em background que este agente lançou e que ainda rodam, na ordem de
+  // lançamento. Ausente quando não há nenhum.
+  shells?: BackgroundShell[];
+}
+
+export interface BackgroundShell {
+  id: string;
+  label: string;      // descrição do Bash, ou a 1ª linha do comando
+  startedAt: number;  // epoch ms do lançamento; 0 se o transcript não tem a hora
+  outputAt?: number;  // epoch ms da última gravação no arquivo de saída do shell
 }
 
 export interface ModelUsage {

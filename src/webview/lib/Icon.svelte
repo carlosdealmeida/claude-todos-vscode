@@ -2,7 +2,7 @@
   // Conjunto de ícones SVG inline (mesmo padrão do StatusIcon): herdam a cor via
   // currentColor, então combinam com o tema do VSCode. Substituem os emoji.
   import type { AgentIconName } from '../format';
-  type IconName = 'clock' | 'hourglass' | 'chevron' | 'refresh' | 'pin' | 'dot' | AgentIconName;
+  type IconName = 'clock' | 'hourglass' | 'chevron' | 'refresh' | 'pin' | 'dot' | 'terminal' | AgentIconName;
   let { name, size = 14 }: { name: IconName; size?: number } = $props();
 </script>
 
@@ -30,6 +30,9 @@
   {:else if name === 'pin'}
     <path d="M8 9.5V14" />
     <path d="M5.5 2.5h5l-1 4 1.5 1.5h-6l1.5-1.5-1-4Z" fill="currentColor" stroke="none" />
+  {:else if name === 'terminal'}
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M4.75 6.5L6.75 8l-2 1.5M8.5 10h2.75" />
   {:else if name === 'dot'}
     <circle cx="8" cy="8" r="3.25" fill="currentColor" stroke="none" />
   {:else if name === 'star'}

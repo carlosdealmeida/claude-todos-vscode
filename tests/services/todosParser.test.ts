@@ -1526,6 +1526,84 @@ describe('TodosParser', () => {
       expect(agentOf('lg0001', true).status).toBe('running');
       expect(agentOf('lg0001', false).status).toBe('completed');
     });
+
+    // 0.30, item 23: formatos medidos no disco em 2026-12-22 (Claude Code 2.1.35x).
+    describe('background shells', () => {
+      const bashBg = (toolUseId: string, description: string, sidechain = false): object => ({
+        type: 'assistant', ...(sidechain ? { isSidechain: true } : {}),
+        message: { content: [{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: 'npm run x', description, run_in_background: true } }] },
+      });
+      const shellText = (id: string, out: string) =>
+        `Command running in background with ID: ${id}. Output is being written to: ${out}. You will be notified when it completes.`;
+      const shellStarted = (toolUseId: string, id: string, timestamp: string, out = path.join(claudeDir, 'tasks', `${id}.output`)): object => ({
+        type: 'user', timestamp,
+        toolUseResult: { stdout: '', stderr: '', backgroundTaskId: id, backgroundOutputPath: out },
+        message: { content: [{ type: 'tool_result', tool_use_id: toolUseId, content: shellText(id, out) }] },
+      });
+      const shellStartedTextOnly = (toolUseId: string, id: string, timestamp: string): object => ({
+        type: 'user', isSidechain: true, timestamp,
+        message: { content: [{ type: 'tool_result', tool_use_id: toolUseId, content: shellText(id, path.join(claudeDir, 'tasks', `${id}.output`)) }] },
+      });
+      const shellEnded = (id: string, timestamp: string): object => ({
+        type: 'user', timestamp,
+        message: { content: `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n<summary>Background command "x" completed (exit code 0)</summary>\n</task-notification>` },
+      });
+      const detail = (opts: { alive?: boolean; aliveSince?: number }) => parser.listSessionDetail('s1', CWD, opts).agents;
+
+      it('a main shell runs while the session lives, with the time of its last output', () => {
+        const out = path.join(claudeDir, 'tasks', 'bmain01.output');
+        fs.mkdirSync(path.dirname(out), { recursive: true });
+        fs.writeFileSync(out, 'linha\n');
+        const outputAt = fs.statSync(out).mtimeMs;
+        writeTranscript('s1', CWD, [
+          todoWriteEntry([{ content: 'main', activeForm: 'Main', status: 'in_progress' }]),
+          bashBg('toolu_SH', 'Roda o build'),
+          shellStarted('toolu_SH', 'bmain01', T(0), out),
+        ]);
+        const main = detail({ alive: true }).find(a => a.isMain)!;
+        expect(main.shells).toEqual([{ id: 'bmain01', label: 'Roda o build', startedAt: Date.parse(T(0)), outputAt }]);
+        expect(detail({ alive: false }).find(a => a.isMain)!.shells).toBeUndefined();
+        expect(detail({}).find(a => a.isMain)!.shells).toBeUndefined();
+      });
+
+      it('a finished main shell is gone; one launched before the current process does not count', () => {
+        writeTranscript('s1', CWD, [
+          todoWriteEntry([{ content: 'main', activeForm: 'Main', status: 'in_progress' }]),
+          bashBg('toolu_A', 'Antigo'), shellStarted('toolu_A', 'bold01', T(0)),
+          bashBg('toolu_B', 'Terminou'), shellStarted('toolu_B', 'bdone01', T(1)), shellEnded('bdone01', T(2)),
+          bashBg('toolu_C', 'Novo'), shellStarted('toolu_C', 'bnew01', T(10)),
+        ]);
+        const main = detail({ alive: true, aliveSince: Date.parse(T(5)) }).find(a => a.isMain)!;
+        expect(main.shells?.map(s => s.id)).toEqual(['bnew01']);
+        // Sem arquivo de saída, sem outputAt.
+        expect(main.shells?.[0].outputAt).toBeUndefined();
+      });
+
+      it('a main without a list still gets a card while it has shells running', () => {
+        writeTranscript('s1', CWD, [bashBg('toolu_SH', 'Servidor de dev'), shellStarted('toolu_SH', 'bdev01', T(0))]);
+        const agents = detail({ alive: true });
+        expect(agents).toHaveLength(1);
+        expect(agents[0]).toMatchObject({ isMain: true, todos: [], shells: [{ id: 'bdev01', label: 'Servidor de dev' }] });
+        expect(detail({ alive: false })).toEqual([]);
+      });
+
+      it('a sub-agent shell runs only while the sub-agent runs (#83627)', () => {
+        const subLines = [
+          { type: 'user', isSidechain: true, message: { role: 'user', content: 'p-bg' } },
+          bashBg('toolu_SUB', 'Build do plugin', true),
+          shellStartedTextOnly('toolu_SUB', 'bsub01', T(1)),
+        ];
+        writeBackgroundSession();
+        writeSubAgentLines('bg0001', subLines);
+        expect(agentOf('bg0001', true).shells?.map(s => [s.id, s.label])).toEqual([['bsub01', 'Build do plugin']]);
+        // O sub-agent terminou sem a notificação do shell: o shell morreu com ele.
+        writeBackgroundSession([taskNotification('bg0001', 'toolu_BG', T(8))]);
+        writeSubAgentLines('bg0001', subLines);
+        const done = agentOf('bg0001', true);
+        expect(done.status).toBe('completed');
+        expect(done.shells).toBeUndefined();
+      });
+    });
   });
 
   // Formatos medidos no disco em 2026-12-06 (CLI 2.1.330 a 2.1.33x), spec

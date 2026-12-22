@@ -50,6 +50,20 @@ describe('BridgeLiveReader', () => {
     expect(r.forSession(SID)?.turn?.at).toBe(T + 5);
   });
 
+  // Pendência do item 25: um erro de leitura passageiro (antivírus, EBUSY/EPERM)
+  // ficava no cache como arquivo inválido até a próxima gravação.
+  it('a transient read error is not cached: the next call reads the same file again', () => {
+    write(SID, toText(fileWith(SID, [{ kind: 'mainTurnEnd', at: T + 5, reason: 'answer' }]), T + 6));
+    let fail = true;
+    const r = new BridgeLiveReader(claudeDir, () => T, (p) => {
+      if (fail) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return fs.readFileSync(p, 'utf-8');
+    });
+    expect(r.forSession(SID)).toBeUndefined();
+    fail = false;
+    expect(r.forSession(SID)?.turn?.state).toBe('idle');
+  });
+
   it('ignores another schema and a file that names another session', () => {
     write(SID, JSON.stringify({ ...emptyFile(SID, T), schema: 2 }));
     expect(new BridgeLiveReader(claudeDir).forSession(SID)).toBeUndefined();
