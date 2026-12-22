@@ -398,4 +398,28 @@ describe('SessionCore', () => {
     writeModUsage(20, 40, '2026-10-06T12:00:05Z');
     await vi.waitFor(() => { expect(seen).toBe(40); }, { timeout: 5_000, interval: 50 });
   }, 10_000);
+
+  // Pendência do item 25: com um evento perdido do fs.watch, o Atualizar servia até
+  // 60 s de limites velhos. Síncrono: o watcher não tem tempo de descartar o memo.
+  it('refresh() discards the limits memo, so Refresh shows the newest reading (item 25)', () => {
+    writeSession();
+    const core = make();
+    core.installBridgeMod();
+    const file = path.join(claudeDir, '.vscode-todos-bridge', 'live', `${SID}.json`);
+    const writeModUsage = (at: number, pct: number, mtime: string) => {
+      const limits = [{ kind: 'five_hour', percentUsed: pct, resetsAt: '2099-01-01T00:00:00.000Z' }];
+      let f = applyEvent(emptyFile(SID, at), { kind: 'engine', version: '2.1.289' });
+      f = applyEvent(f, { kind: 'usage', at, usage: { context: { window: 1e6 }, rateLimits: limits } });
+      fs.writeFileSync(file, toText(f, at));
+      fs.utimesSync(file, new Date(mtime), new Date(mtime));
+    };
+    const percent = () => core.buildSnapshot()?.usage?.rateLimits?.limits[0]?.percentUsed;
+
+    writeModUsage(10, 10, '2026-10-06T12:00:00Z');
+    expect(percent()).toBe(10);
+    writeModUsage(20, 40, '2026-10-06T12:00:05Z');
+    expect(percent()).toBe(10); // ainda o memo
+    core.refresh();
+    expect(percent()).toBe(40);
+  });
 });

@@ -132,6 +132,25 @@ describe('BridgeModInstaller', () => {
     expect(counting.reads).toBe(2);
   });
 
+  // Pendência do item 25: um erro de leitura passageiro (EBUSY/EPERM) ficava no
+  // memo como "não instalado" até o settings.json mudar.
+  it('status() does not keep "not installed" from a transient read error', () => {
+    class FlakySettings extends ClaudeSettingsFile {
+      fail = false;
+      read() {
+        if (this.fail) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+        return super.read();
+      }
+    }
+    const flaky = new FlakySettings(settingsPath);
+    const installer = new BridgeModInstaller(claudeDir, flaky, { files: FILES, now: () => 1_000, delimiter: ';' });
+    installer.install();
+    flaky.fail = true;
+    expect(installer.status().installed).toBe(false);
+    flaky.fail = false;
+    expect(installer.status().installed).toBe(true);
+  });
+
   it('status() also follows install.json and the mod folder, not only settings.json', () => {
     const installer = make(FILES, 1_000);
     installer.install();

@@ -52,7 +52,11 @@ export class BridgeLiveReader {
   private readonly lastGood = new Map<string, BridgeFile>();
   private rateLimitsMemo: { at: number; value: RateLimitsReading | undefined } | null = null;
 
-  constructor(claudeDir: string, private readonly now: () => number = () => Date.now()) {
+  constructor(
+    claudeDir: string,
+    private readonly now: () => number = () => Date.now(),
+    private readonly readText: (file: string) => string = (file) => fs.readFileSync(file, 'utf-8'),
+  ) {
     this.liveDir = path.join(claudeDir, '.vscode-todos-bridge', 'live');
   }
 
@@ -122,8 +126,12 @@ export class BridgeLiveReader {
     }
     const hit = this.cache.get(full);
     if (!hit || hit.mtimeMs !== stat.mtimeMs || hit.size !== stat.size) {
+      // Erro de leitura (antivírus, EBUSY/EPERM) não entra no cache: é passageiro e
+      // a próxima chamada lê de novo. Só o texto que não parseia fica como inválido.
+      let text: string;
+      try { text = this.readText(full); } catch { return this.lastGood.get(full); }
       let file: BridgeFile | null = null;
-      try { file = parseBridgeFile(JSON.parse(fs.readFileSync(full, 'utf-8'))); } catch { file = null; }
+      try { file = parseBridgeFile(JSON.parse(text)); } catch { file = null; }
       this.cache.set(full, { mtimeMs: stat.mtimeMs, size: stat.size, file });
       if (file) this.lastGood.set(full, file);
     }

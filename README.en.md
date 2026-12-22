@@ -17,7 +17,7 @@
 ## What you get
 
 - **Tasks in real time** — each item transitions `pending → in_progress → completed` as the agent works; clicking a task opens the transcript at the line of its last status change. If the orchestrator stops updating its list while sub-agents keep running, the panel flags the staleness. Hovering a task shows when it was created, started and finished.
-- **Live agent tree ("mission control")** — main → sub-agents → nested agents, with an agent-type badge (Explore, Plan, general-purpose…), status and per-agent tokens. Each running sub-agent shows its last activity, with a warning after 10 minutes without writing to its transcript.
+- **Live agent tree ("mission control")** — main → sub-agents → nested agents, with an agent-type badge (Explore, Plan, general-purpose…), status and per-agent tokens. Each running sub-agent shows its last activity, with a warning after 10 minutes without writing to its transcript. Each agent shows the shells it left running in the background, with the list on hover: how long each one has been running and when it last wrote output.
 - **Per-task timings** — duration of every completed task, live timer on the one in progress, and a (labeled) estimate of the remainder.
 - **Tokens, context and cache** — table by model or by agent, context-window indicator with a traffic light, and cache efficiency (reused × created × new).
 - **"Last 7 days" dashboard** — aggregated project usage, by model and by agent type.
@@ -127,7 +127,7 @@ This extension is **fully local**. Nothing is sent to any server.
 | `~/.claude/settings.json` | Read + written (only with your permission) | Adds two hook commands under `hooks.SessionStart` and `hooks.UserPromptSubmit`; when you click **Enable task tools**, the `env.CLAUDE_CODE_ENABLE_TODO_TOOLS` key; and, when you turn on **Exact data**, the mod folder in `env.CLAUDE_CODE_PLUGIN_DIRS`. Other hooks and settings are preserved; an invalid file is never overwritten. |
 | `~/.claude/.vscode-todos-bridge/sessions.json` | Written by the bundled hook script | Records `{cwd, sessionId, terminalPid, startedAt}` so the extension knows which Claude session belongs to which VSCode window. Capped at 200 entries. |
 | `~/.claude/.vscode-todos-bridge/mod/` | Written by the extension (only with your permission) | A copy of the `todos-panel-bridge` Claude Code mod and the time you turned it on. Deleted when you turn Exact data off. |
-| `~/.claude/.vscode-todos-bridge/live/<sessionId>.json` | Written by the mod, inside Claude Code | Per session: context window, 5-hour and 7-day usage limits, the end of the last turn, and the start and end of each sub-agent (type, description, model). No cost and no message content. Files older than 30 days are deleted. |
+| `~/.claude/.vscode-todos-bridge/live/<sessionId>.json` | Written by the mod, inside Claude Code | Per session: context window, 5-hour and 7-day usage limits, the end of the last turn, and the state of each sub-agent, running or ended, with the time of its last event (type, description, model). No cost and no message content. Files older than 30 days are deleted. |
 | `~/.claude/projects/{cwd-encoded}/…` | Read-only | Session and sub-agent transcripts (`.jsonl` + `.meta.json`) written by Claude Code itself — the source of tasks, tree, timings and tokens. |
 | `~/.claude/todos/` | Not touched | Legacy Claude Code 1.x location. Ignored. |
 

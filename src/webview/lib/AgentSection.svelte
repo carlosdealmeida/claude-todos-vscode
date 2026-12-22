@@ -3,7 +3,7 @@
   import type { AgentTodos } from '../../types';
   import TodoItem from './TodoItem.svelte';
   import Icon from './Icon.svelte';
-  import { summarizeTiming, formatDuration, completedTaskDurations, formatCompact, agentTypeTone, workflowProgress, listStaleness, modelBadge, shortModel, activeBadgeKey, agentQuiet, formatMinutes } from '../format';
+  import { summarizeTiming, formatDuration, completedTaskDurations, formatCompact, agentTypeTone, workflowProgress, listStaleness, modelBadge, shortModel, activeBadgeKey, agentQuiet, formatMinutes, shellsSummary, shellsTooltip } from '../format';
   import type { MessageKey } from '../../i18n/messages';
   import { clock } from '../clock.svelte';
   import { todosStore } from '../stores.svelte';
@@ -30,6 +30,10 @@
     waiting: { text: 'agent.waiting', hint: 'agent.waitingHint' },
   };
   let quiet = $derived(agentQuiet(agent, clock.now));
+
+  // Shells em background que este agente lançou e ainda rodam; a lista fica no mouse.
+  let shellsLine = $derived(shellsSummary(agent.shells, clock.now, todosStore.t));
+  let shellsTip = $derived(agent.shells ? shellsTooltip(agent.shells, clock.now, todosStore.t) : '');
 
   let counts = $derived({
     total: agent.todos.length,
@@ -118,6 +122,13 @@
       title={copy.hint !== undefined ? todosStore.t(copy.hint) : undefined}>
       <Icon name={quiet.kind === 'waiting' ? 'hourglass' : 'clock'} size={10} />
       <span>{todosStore.t(copy.text, { d: formatMinutes(quiet.ms) })}</span>
+    </div>
+  {/if}
+
+  {#if shellsLine}
+    <div class="stale activity explained shells" title={shellsTip}>
+      <Icon name="terminal" size={10} />
+      <span>{shellsLine}</span>
     </div>
   {/if}
 

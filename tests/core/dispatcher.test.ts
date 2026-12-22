@@ -3,7 +3,7 @@ import { createDispatcher, type CoreEvent } from '../../src/core/dispatcher';
 
 function fakeCore(over: Partial<Record<string, any>> = {}) {
   return {
-    pruneBridge: vi.fn(), setPinnedSession: vi.fn(), dispose: vi.fn(), refreshBridgeMod: vi.fn(),
+    pruneBridge: vi.fn(), setPinnedSession: vi.fn(), dispose: vi.fn(), refreshBridgeMod: vi.fn(), refresh: vi.fn(),
     buildSnapshot: () => ({ sessionId: 's', cwd: '/p', title: 'T', pinned: false, agents: [] }),
     listSessions: () => [{ sessionId: 's', cwd: '/p', title: 'T', updatedAt: 1 }],
     activeCwd: () => '/p',
@@ -29,6 +29,17 @@ function run(cmds: any[], core = fakeCore()) {
 describe('createDispatcher', () => {
   it('errors when a command arrives before init', () => {
     expect(run([{ cmd: 'getSnapshot' }])).toEqual([{ ev: 'error', message: 'not initialized' }]);
+  });
+
+  // No JetBrains o Atualizar é um getSnapshot: ele descarta o memo dos limites (item 25).
+  it('getSnapshot refreshes the core before building', () => {
+    const order: string[] = [];
+    const core = fakeCore({
+      refresh: () => order.push('refresh'),
+      buildSnapshot: () => { order.push('build'); return null; },
+    });
+    run([{ cmd: 'init', claudeDir: '/c', cwds: ['/p'] }, { cmd: 'getSnapshot' }], core);
+    expect(order).toEqual(['refresh', 'build']);
   });
 
   it('getSnapshot emits the snapshot after init', () => {

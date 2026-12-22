@@ -40,6 +40,9 @@
       </button>
       <button class="ghost" onclick={() => todosStore.refresh()} title={todosStore.t('app.refresh')} aria-label={todosStore.t('app.refresh')}><Icon name="refresh" size={14} /></button>
     </header>
+    <!-- Um erro de render em qualquer parte abaixo mostra o aviso no lugar do
+         conteúdo, sem derrubar o painel; o cabeçalho (sessão e Atualizar) fica. -->
+    <svelte:boundary onerror={(error) => console.error('[claude-todos] render', error)}>
     {#if snapshot.pendingQuestions}
       <PendingQuestions questions={snapshot.pendingQuestions} sessionId={snapshot.sessionId} />
     {/if}
@@ -75,6 +78,13 @@
         <p class="awaiting-sub">{todosStore.t('app.awaitingSubBefore')}<code>TodoWrite</code>{todosStore.t('app.awaitingSubAfter')}</p>
       </div>
     {/if}
+    {#snippet failed(_error, reset)}
+      <div class="error render-error">
+        <p>{todosStore.t('app.renderError')}</p>
+        <button class="primary" onclick={() => { todosStore.refresh(); reset(); }}>{todosStore.t('app.refresh')}</button>
+      </div>
+    {/snippet}
+    </svelte:boundary>
   {/if}
 </main>
 

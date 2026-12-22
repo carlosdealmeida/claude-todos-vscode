@@ -34,12 +34,13 @@ quebra com `ERR_REQUIRE_ESM` em Node mais antigo, inclusive no 22.1 — o `engin
 pacote não basta. Nesta máquina o Node vem do nvm-windows (`nvm use 22.23.3`).
 
 ```bash
-# 1. Bump the version
-npm version patch    # or minor, major. updates package.json + creates a tag
-
-# 1b. Validate the Claude Code bridge mod (CI has no `claude`; run from a normal terminal)
+# 1. Validate the Claude Code bridge mod before the bump: a failure here leaves
+#    no version commit or tag to undo (CI has no `claude`; run from a normal terminal)
 npm run mod:dev
 claude plugin validate "$(pwd)/dist/mod/todos-panel-bridge"
+
+# 1b. Bump the version
+npm version patch    # or minor, major. updates package.json + creates a tag
 
 # 2. Edit CHANGELOG.md — add a "[X.Y.Z] - YYYY-MM-DD" section above the previous one.
 $EDITOR CHANGELOG.md

@@ -103,6 +103,9 @@ export class SessionCore {
   uninstallBridgeMod(): { changed: boolean; path: string } { return this.bridgeMod.uninstall(); }
   // Na ativação: regrava os arquivos do mod instalado que mudaram. Nunca lança.
   refreshBridgeMod(): void { this.bridgeMod.refresh(); }
+  // O botão Atualizar: descarta o memo dos limites, que só o evento do watcher
+  // descartava (com um evento perdido, até 60 s de limites velhos).
+  refresh(): void { this.bridgeLive.invalidate(); }
   setPinnedSession(id: string | null): void { this.snapshotService.setPinnedSession(id); }
   buildSnapshot(): SessionSnapshot | null { return this.snapshotService.build(); }
   listSessions(): SessionSummary[] { return this.snapshotService.listSessions(); }

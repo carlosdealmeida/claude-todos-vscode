@@ -1,12 +1,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { AgentTodos, AwaitingInput, PendingQuestion, Todo, TodoStatus } from '../types';
+import type { AgentTodos, AwaitingInput, BackgroundShell, PendingQuestion, Todo, TodoStatus } from '../types';
 import { transcriptPath as resolveTranscriptPath, subAgentsDir as resolveSubAgentsDir } from './transcriptPaths';
 import { readSubAgentMeta, type SubAgentMeta } from './subAgentMeta';
 import { TranscriptActivity } from './transcriptActivity';
 import { LifecycleFold, mergeLifecycles, WAITING_SILENCE_MS, type LifecycleEntry } from './agentLifecycle';
 import { IncrementalFiles } from './transcriptReader';
 import { lazyParse } from './lazyParse';
+import { ShellsFold, type ShellLaunch } from './backgroundShells';
 import {
   WorkflowDispatchFold,
   listWorkflowAgentFiles,
@@ -123,6 +124,7 @@ interface FileInfo {
   dispatches: Map<string, Dispatch>;
   workflowDispatches: Map<string, WorkflowDispatch>;
   lifecycle: Map<string, LifecycleEntry>;
+  shells: ShellLaunch[];
 }
 
 // Disparo de Workflow com o dono do transcript onde ele está (sessionId ou agentId).
@@ -614,6 +616,7 @@ class TranscriptScan {
   readonly dispatches: DispatchFold;
   readonly workflowDispatches: WorkflowDispatchFold;
   readonly lifecycle: LifecycleFold;
+  readonly shells: ShellsFold;
   readonly waits: WaitsFold | null;
 
   constructor(private readonly main: boolean, from?: TranscriptScan) {
@@ -621,6 +624,7 @@ class TranscriptScan {
     this.dispatches = from ? from.dispatches.clone() : new DispatchFold(main);
     this.workflowDispatches = from ? from.workflowDispatches.clone() : new WorkflowDispatchFold();
     this.lifecycle = from ? from.lifecycle.clone() : new LifecycleFold();
+    this.shells = from ? from.shells.clone() : new ShellsFold(main);
     this.waits = from ? from.waits?.clone() ?? null : main ? new WaitsFold(true) : null;
     if (from) {
       this.lines = from.lines;
@@ -640,6 +644,7 @@ class TranscriptScan {
     this.dispatches.feed(parse);
     this.workflowDispatches.feed(line, parse);
     this.lifecycle.feed(line, parse);
+    this.shells.feed(line, parse);
     this.waits?.feed(i, parse);
     if (!this.main && this.firstPrompt === null) {
       const entry = parse() as TranscriptEntry | undefined;
@@ -656,6 +661,21 @@ class TranscriptScan {
     withTail.feed(view.tail);
     return withTail;
   }
+}
+
+// Os shells sem fim de um agente que roda, sem os lançados antes do processo
+// atual da sessão (`since`), com a hora da última gravação no arquivo de saída.
+function runningShells(launches: ShellLaunch[], since: number | undefined): BackgroundShell[] {
+  const out: BackgroundShell[] = [];
+  for (const launch of launches) {
+    if (since !== undefined && launch.startedAt < since) continue;
+    const shell: BackgroundShell = { id: launch.id, label: launch.label, startedAt: launch.startedAt };
+    if (launch.outputPath !== undefined) {
+      try { shell.outputAt = fs.statSync(launch.outputPath).mtimeMs; } catch { /* arquivo ainda não existe ou já foi limpo */ }
+    }
+    out.push(shell);
+  }
+  return out;
 }
 
 // R4: quantas sessões guardam as linhas do principal e o FileInfo dos sub-agents.
@@ -740,16 +760,21 @@ export class TodosParser {
     const agents: AgentTodos[] = [];
 
     const { parsed: main, listToolUsed: mainUsed } = scan.todos.result();
-    if (main) {
+    // Shells do principal: rodam enquanto o processo da sessão vive (e só os que
+    // ele lançou). Com shells rodando, o card do principal aparece mesmo sem
+    // lista, para a linha deles ter onde ficar.
+    const mainShells = opts.alive === true ? runningShells(scan.shells.result(), opts.aliveSince) : [];
+    if (main || mainShells.length > 0) {
       const stat = fs.statSync(transcriptPath);
       agents.push({
         sessionId,
         agentId: sessionId,
         name: 'Main agent',
         isMain: true,
-        todos: main.todos,
+        todos: main?.todos ?? [],
         updatedAt: stat.mtimeMs,
-        ...(main.updatedAt !== undefined ? { todosUpdatedAt: main.updatedAt } : {}),
+        ...(main?.updatedAt !== undefined ? { todosUpdatedAt: main.updatedAt } : {}),
+        ...(mainShells.length > 0 ? { shells: mainShells } : {}),
       });
     }
 
@@ -992,6 +1017,18 @@ export class TodosParser {
       const run = runs.get(a.agent.agentId);
       if (run?.node === a.agent) agents.push(...run.agents);
     }
+    // Shells de um sub-agent rodam só enquanto ele roda: 16% dos lançados por
+    // sub-agents nunca recebem notificação de fim (morrem com ele, #83627).
+    if (sessionAlive) {
+      const byId = new Map(infos.map(i => [i.agentId, i]));
+      for (const agent of agents) {
+        if (agent.status !== 'running') continue;
+        const launches = byId.get(agent.agentId)?.shells;
+        if (!launches || launches.length === 0) continue;
+        const shells = runningShells(launches, aliveSince);
+        if (shells.length > 0) agent.shells = shells;
+      }
+    }
     return { agents, listToolUsed };
   }
 
@@ -1120,6 +1157,7 @@ export class TodosParser {
         dispatches: scan.dispatches.result(),
         workflowDispatches: scan.workflowDispatches.result(),
         lifecycle: scan.lifecycle.result(),
+        shells: scan.shells.result(),
       },
     };
     if (stat) this.infoMemo.set(source.filePath, memo);

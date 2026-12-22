@@ -1,14 +1,15 @@
 <script lang="ts">
   import type { SessionUsage, ModelUsage, BridgeStatus } from '../../types';
-  import { formatCompact, shortModel, contextLevel, cacheLevel, limitLabelKey, formatResetTime, bridgeTextKey, contextCountLabel, contextTitle } from '../format';
+  import { formatCompact, shortModel, contextLevel, cacheLevel, limitLabelKey, formatResetTime, formatReadAt, bridgeTextKey, contextCountLabel, contextTitle } from '../format';
   import { todosStore } from '../stores.svelte';
   import Meter from './Meter.svelte';
 
   let { usage, bridge }: { usage: SessionUsage; bridge?: BridgeStatus } = $props();
   // Ponte de dados (item 25): limites de uso da conta, quando a ponte os tem.
   let limits = $derived(usage.rateLimits);
-  // Hora da leitura; vazia quando readAt não é uma data válida (aí o texto some).
-  let readAtText = $derived(limits ? formatResetTime(limits.readAt, Date.now(), todosStore.locale) : '');
+  // Hora da leitura ("lido às 03:05"; em outro dia, "lido em 04/10 às 03:05");
+  // null quando readAt não é uma data válida (aí o texto some).
+  let readAt = $derived(limits ? formatReadAt(limits.readAt, Date.now(), todosStore.locale) : null);
   let ctx = $derived(usage.context);
   let ctxPct = $derived(ctx ? Math.min(ctx.tokens / ctx.limit, 1) : 0);
   let ctxLevel = $derived(ctx ? contextLevel(ctx.tokens / ctx.limit) : 'ok');
@@ -55,8 +56,8 @@
       <div class="limits">
         <div class="limits-head">
           <span class="limits-label">{todosStore.t('usage.limits')}</span>
-          {#if readAtText}
-            <span class="limits-read">{todosStore.t('usage.limitsReadAt', { time: readAtText })}</span>
+          {#if readAt}
+            <span class="limits-read">{todosStore.t(readAt.key, readAt.params)}</span>
           {/if}
         </div>
         {#each limits.limits as limit, i (i)}
@@ -134,8 +135,8 @@
     </table>
     {#if bridge}
       <div class="bridge-foot">
-        <span>{todosStore.t(bridgeTextKey(bridge))}</span>
-        <button class="bridge-action" onclick={() => (bridge === 'off' ? todosStore.installBridgeMod() : todosStore.uninstallBridgeMod())}>
+        <span id="bridge-state">{todosStore.t(bridgeTextKey(bridge))}</span>
+        <button class="bridge-action" aria-describedby="bridge-state" onclick={() => (bridge === 'off' ? todosStore.installBridgeMod() : todosStore.uninstallBridgeMod())}>
           {todosStore.t(bridge === 'off' ? 'usage.bridge.enable' : 'usage.bridge.disable')}
         </button>
       </div>
